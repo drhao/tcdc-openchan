@@ -1,0 +1,7 @@
+# skill test outputs (regenerated on each validation run)
+tcdc-opendata-workspace/
+
+__pycache__/
+*.pyc
+.DS_Store
+.claude/settings.local.json

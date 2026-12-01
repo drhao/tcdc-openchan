@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: covid-download-links-only
+expected_outcome: |
+  回答給出以週為單位的新冠併發重症資料集（依發病日與/或依研判日），含 od.cdc.gov.tw 的 CSV 網址、檔案大小、欄位清單，並說明不同資料集的差異；不需要下載大型檔案或做分析。

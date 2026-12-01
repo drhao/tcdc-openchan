@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: rare-disease-placeholder
+expected_outcome: |
+  回答分別說明鼠疫與狂犬病近十年的確定病例情形；對於只有空白佔位檔的疾病回報無病例而非一筆資料；有病例者列出年份與本土/境外移入；註明資料來源。

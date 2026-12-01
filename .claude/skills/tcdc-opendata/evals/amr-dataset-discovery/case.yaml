@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: amr-dataset-discovery
+expected_outcome: |
+  回答列出抗藥性相關資料集（至少包含沙門氏菌），說明各自涵蓋年份與主要欄位，並附資料集頁面或檔案連結。

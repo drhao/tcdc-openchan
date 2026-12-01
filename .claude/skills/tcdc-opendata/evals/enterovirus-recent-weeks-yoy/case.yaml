@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: enterovirus-recent-weeks-yoy
+expected_outcome: |
+  回答列出最近四個有資料的週別與各週全國腸病毒就診人次（門診與急診分開或說明用的是哪一種），並與前一年相同週別比較、說明增減；註明資料集名稱與資料更新時間。數字需與疾管署開放資料加總結果一致。

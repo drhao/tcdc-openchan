@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: severe-flu-season-by-age-en
+expected_outcome: |
+  The answer is in English, gives severe complicated influenza case counts by age group for Oct 2025–Sep 2026 and Oct 2024–Sep 2025 with season totals, states which date basis (onset vs confirmation) was used, and cites the dataset and file update time.

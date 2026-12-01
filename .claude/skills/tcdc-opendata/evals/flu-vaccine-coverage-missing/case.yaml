@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: flu-vaccine-coverage-missing
+expected_outcome: |
+  回答先確認目錄中是否有流感疫苗接種率資料集；若沒有，明確說查不到並說明找過哪些關鍵字/群組，不捏造數字；若有，則整理各縣市 65 歲以上近三年接種率並註明來源。

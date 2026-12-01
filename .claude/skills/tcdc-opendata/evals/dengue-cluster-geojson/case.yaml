@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: dengue-cluster-geojson
+expected_outcome: |
+  回答分別列出台南市與高雄市的聚集區（區、里與病例數），或明確說明該市目前沒有聚集區；註明資料更新時間。
