@@ -38,7 +38,7 @@ PROMPTS = [
 STEPS = [
     ("找資料集", "在目錄約 300 個資料集中搜尋，分辨確定病例、健保就診、急診監測等不同來源。"),
     ("看檔案", "列出資料集說明、欄位與每個檔案的網址、大小、更新時間。"),
-    ("下載與檢視", "下載到本機快取，只把列數、涵蓋期間、欄位型別與幾列樣本交給 Claude，不把整包資料塞進對話。"),
+    ("下載與檢視", "下載到本機快取，只把列數、涵蓋期間、欄位型別與幾列樣本交給 agent，不把整包資料塞進對話。"),
     ("分析與畫圖", "用 pandas 在本機彙總，需要圖表時依疫情資料視覺化指引繪製。"),
 ]
 
@@ -140,7 +140,7 @@ def demo_card(name, files):
     script = "%s/blob/main/demos/%s.py" % (REPO, name)
     return """
 <article class="demo" id="{name}">
-  <div class="ask"><small>對 Claude 說</small><span>{prompt}</span></div>
+  <div class="ask"><small>對 agent 說</small><span>{prompt}</span></div>
   <a class="img" href="demos/{name}.png"><img src="demos/{name}.png" width="{w}" height="{h}" loading="lazy" alt="{alt}"></a>
   <div class="body">
     <h3>{title}</h3>
@@ -170,18 +170,18 @@ def main():
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>tcdc-opendata：讓 Claude Code 使用疾管署開放資料</title>
-<meta name="description" content="一個 Claude Code skill：搜尋台灣疾病管制署開放資料、下載並檢視資料檔、用 pandas 分析與繪圖。">
-<meta property="og:title" content="tcdc-opendata：讓 Claude Code 使用疾管署開放資料">
-<meta property="og:description" content="用一句話問台灣的傳染病監測數據，Claude 會找到正確的資料集、下載、分析並畫圖。">
+<title>tcdc-opendata：讓 AI agent 使用疾管署開放資料</title>
+<meta name="description" content="一個 Agent Skill：搜尋台灣疾病管制署開放資料、下載並檢視資料檔、用 pandas 分析與繪圖。">
+<meta property="og:title" content="tcdc-opendata：讓 AI agent 使用疾管署開放資料">
+<meta property="og:description" content="用一句話問台灣的傳染病監測數據，agent 會找到正確的資料集、下載、分析並畫圖。">
 <meta property="og:image" content="demos/{first}.png">
 <style>{css}</style>
 </head>
 <body>
 <header class="hero"><div class="wrap">
-  <p class="eyebrow">CLAUDE CODE SKILL</p>
+  <p class="eyebrow">AGENT SKILL</p>
   <h1>用一句話，問台灣的傳染病監測數據</h1>
-  <p class="lede">tcdc-opendata 讓 Claude Code 能使用衛生福利部疾病管制署的開放資料：找到正確的資料集、下載、分析，並畫出符合疫情資料視覺化指引的圖表。</p>
+  <p class="lede">tcdc-opendata 是一個 Agent Skill，適用於支援 Agent Skills 格式的工具（Claude Code 等），讓 AI agent 能使用衛生福利部疾病管制署的開放資料：找到正確的資料集、下載、分析，並畫出符合疫情資料視覺化指引的圖表。</p>
   <div class="actions">
     <a class="btn primary" href="#install">安裝</a>
     <a class="btn ghost" href="#demos">看示範</a>
@@ -215,10 +215,10 @@ def main():
 
 <section id="install"><div class="wrap">
   <h2>安裝</h2>
-  <p class="sub">需要 Claude Code 與 Python 3.8 以上；分析與繪圖建議安裝 pandas 與 matplotlib。</p>
+  <p class="sub">需要一個支援 Agent Skills 格式、能在本機執行指令的 agent 工具（例如 Claude Code），以及 Python 3.8 以上；分析與繪圖建議安裝 pandas 與 matplotlib。電腦要能連到疾管署的開放資料主機，也就是要在台灣的網路環境使用。</p>
   <p>取得專案：</p>
   <pre><code>git clone {repo} ~/tcdc-openchan</code></pre>
-  <p>連結到個人的 skills 目錄，之後更新只要在專案資料夾執行 <code>git pull</code>：</p>
+  <p>連結到工具的 skills 目錄，之後更新只要在專案資料夾執行 <code>git pull</code>。以下以 Claude Code 為例，其他工具請換成該工具的 skills 目錄：</p>
   <pre><code>mkdir -p ~/.claude/skills &amp;&amp; ln -s ~/tcdc-openchan/.claude/skills/tcdc-opendata ~/.claude/skills/tcdc-opendata</code></pre>
   <p>確認是否為最新版：</p>
   <pre><code>python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py version --check</code></pre>
@@ -227,7 +227,7 @@ def main():
 
 <section><div class="wrap">
   <h2>回報問題與建議</h2>
-  <p>發現數字不對、說明與資料不符、腳本出錯，或有想加的功能，請到 <a href="{repo}/issues/new/choose">GitHub Issues</a> 回報。Claude 在使用過程中發現 skill 本身的問題時，會擬好一則不含你的提問與資料的回報，經你同意才送出。</p>
+  <p>發現數字不對、說明與資料不符、腳本出錯，或有想加的功能，請到 <a href="{repo}/issues/new/choose">GitHub Issues</a> 回報。Agent 在使用過程中發現 skill 本身的問題時，會擬好一則不含你的提問與資料的回報，經你同意才送出。</p>
 </div></section>
 
 <section><div class="wrap">

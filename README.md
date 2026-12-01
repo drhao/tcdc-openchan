@@ -1,6 +1,6 @@
 # tcdc-opendata
 
-讓 Claude Code 使用台灣衛生福利部疾病管制署（Taiwan CDC）開放資料的 Skill：在 [data.cdc.gov.tw](https://data.cdc.gov.tw) 目錄中搜尋資料集、取得 [od.cdc.gov.tw](https://od.cdc.gov.tw) 的檔案網址、下載到本地快取並輸出欄位 schema，再交給 pandas 分析。
+讓 AI agent 使用台灣衛生福利部疾病管制署（Taiwan CDC）開放資料的 Agent Skill，適用於支援 Agent Skills 格式的工具（Claude Code 等）：在 [data.cdc.gov.tw](https://data.cdc.gov.tw) 目錄中搜尋資料集、取得 [od.cdc.gov.tw](https://od.cdc.gov.tw) 的檔案網址、下載到本地快取並輸出欄位 schema，再交給 pandas 分析。
 
 介紹與示範圖表：<https://drhao.github.io/tcdc-openchan/>
 
@@ -9,6 +9,8 @@
 ## 安裝
 
 Skill 位於 `.claude/skills/tcdc-opendata/`。
+
+以下以 Claude Code 為例；其他支援 Agent Skills 格式的工具，把 `.claude/skills/tcdc-opendata` 這個資料夾放到（或連結到）該工具的 skills 目錄即可。目前只在 Claude Code 上實測過。
 
 - **在這個 repo 內使用**：clone 後在此資料夾開啟 Claude Code 即可。
 - **所有專案都能用（建議）**：clone 後建立連結到個人的 skills 目錄，之後更新只要 `git pull`。
@@ -23,7 +25,7 @@ mkdir -p ~/.claude/skills && ln -s ~/tcdc-openchan/.claude/skills/tcdc-opendata 
 
 - **只想複製一份**：`cp -r .claude/skills/tcdc-opendata ~/.claude/skills/`。這種方式不會自動更新，需要自己留意新版。
 
-需要 Python 3.8 以上；腳本只用標準函式庫。分析階段建議安裝 pandas。
+需要一個能在本機執行指令的 agent 工具與 Python 3.8 以上；腳本只用標準函式庫，也可以不透過 agent、直接在終端機使用。分析階段建議安裝 pandas。
 
 疾管署的開放資料主機不接受部分境外網路的連線（實測美國的雲端機器連不上），所以這個 skill 要在能連到 `data.cdc.gov.tw` 的網路環境使用，例如在台灣的電腦上；在境外的雲端環境執行會逾時。
 
@@ -68,7 +70,7 @@ python3 .claude/skills/tcdc-opendata/scripts/tcdc.py fetch aagstable-dengue
 
 怎麼知道有新版：
 
-- 執行檢查指令，它會比對你安裝的版本與 GitHub 上的版本，並告訴你怎麼更新。也可以直接問 Claude「tcdc-opendata 是最新版嗎」。
+- 執行檢查指令，它會比對你安裝的版本與 GitHub 上的版本，並告訴你怎麼更新。也可以直接問 agent「tcdc-opendata 是最新版嗎」。
 
 ```bash
 python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py version --check
@@ -77,7 +79,7 @@ python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py version --check
 - 在 GitHub 上對這個 repo 按 Watch → Custom → Releases，有新版本發布時會收到通知。
 - 每一版改了什麼記在 [CHANGELOG.md](CHANGELOG.md)。
 
-怎麼更新：用連結方式安裝的人在 clone 的資料夾執行 `git pull`；用複製方式安裝的人重新複製一次資料夾。更新後開新的 Claude Code session 才會載入新版。
+怎麼更新：用連結方式安裝的人在 clone 的資料夾執行 `git pull`；用複製方式安裝的人重新複製一次資料夾。更新後要開新的 session 才會載入新版。
 
 ## 回報問題與建議
 
@@ -87,7 +89,7 @@ python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py version --check
 python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py feedback
 ```
 
-Claude 在使用這個 skill 的過程中如果發現 skill 本身的問題，會在回覆最後告訴你，並擬好一則不含你的提問與資料的回報內容；經你同意後才會以你的 GitHub 帳號送出（標籤 `agent-feedback`），不會自動回傳任何資訊。也歡迎直接送 pull request（條款見 [LICENSE](LICENSE)）。
+Agent 在使用這個 skill 的過程中如果發現 skill 本身的問題，會在回覆最後告訴你，並擬好一則不含你的提問與資料的回報內容；經你同意後才會以你的 GitHub 帳號送出（標籤 `agent-feedback`），不會自動回傳任何資訊。也歡迎直接送 pull request（條款見 [LICENSE](LICENSE)）。
 
 ## 圖表樣式
 
