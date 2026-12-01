@@ -72,7 +72,7 @@ def file_updated(csv):
 df = pd.read_csv(CSV, dtype=str, encoding="utf-8-sig")
 for col in ["年", "週", VALUE, DENOM]:
     df[col] = pd.to_numeric(df[col])
-# 就診類別只有「門診」與「住院」；這張圖用門診（開放資料未說明門診是否含急診）
+# 就診類別只有「門診」與「住院」；這張圖用門診（門診不含急診；急診見急診監測資料）
 opd = df[(df["就診類別"] == "門診") & df["年"].between(Y0, Y1)]
 weekly = opd.groupby(["年", "週"])[[VALUE, DENOM]].sum()
 
@@ -244,7 +244,7 @@ fig.text(0.013, 0.0117,
          "資料來源：衛生福利部疾病管制署開放資料，資料集 "
          "hi-outpatient-emergency-visit-enteroviral-infection，"
          f"檔案更新於 {file_updated(CSV)}\n"
-         "註：就診類別取「門診」（開放資料未說明是否含急診）；同一人多次就診會重複計算。"
+         "註：就診類別取「門診」，不含急診；同一人多次就診會重複計算。"
          "色階分界是便於閱讀的整數級距，不是官方閾值\n"
          f"　　春節當週診所休診，門診人次會驟降；{y53} 年有第 53 週；"
          f"*{last_y} 年資料到第 {last_w} 週，即 {last_span} 當週，仍可能回補",

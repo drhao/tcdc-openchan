@@ -94,7 +94,7 @@ def md(d):
 df = pd.read_csv(CSV, dtype=str, encoding="utf-8-sig")
 for col in ["年", "週", VALUE, TOTAL]:
     df[col] = pd.to_numeric(df[col])
-# 就診類別只有「門診」「住院」；這張圖用門診（開放資料未說明門診是否含急診）
+# 就診類別只有「門診」「住院」；這張圖用門診（門診不含急診；急診見急診監測資料）
 op = df[(df["就診類別"] == "門診") & (df["年"].isin(YEARS))]
 weekly = op.groupby(["年", "週"])[[VALUE, TOTAL]].sum()
 series = {y: weekly.loc[y, VALUE] for y in YEARS}
@@ -239,7 +239,7 @@ fig.text(0.013, 1 - 0.52 / FIG_H,
 fig.text(0.013, 0.07 / FIG_H,
          f"資料來源：衛生福利部疾病管制署開放資料，資料集 {DATASET}，"
          f"檔案更新於 {FILE_UPDATED}\n"
-         "註：採計就診類別「門診」的人次（開放資料未說明是否含急診）；"
+         "註：採計就診類別「門診」的人次，不含急診；"
          "依診斷碼統計，不是確定病例，同一人多次就診會重複計算。\n"
          f"同一週別在各年的日期最多相差 {max_shift} 日，{prev} 年有第 53 週；"
          f"最新一週的健保就診總人次為前 4 週平均的 {denom_ratio:.0%}，之後仍可能回補。",
