@@ -30,6 +30,16 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Probe the CDC hosts from this runner
+        run: |
+          for url in https://data.cdc.gov.tw/api/3/action/status_show \
+                     https://od.cdc.gov.tw/eic/Age_County_Gender_020.csv \
+                     https://nidss.cdc.gov.tw/config/DIM_CAL.csv \
+                     https://www.cdc.gov.tw/; do
+            curl -sS -m 25 -o /dev/null -w "%{http_code} %{time_total}s $url\n" "$url" || echo "FAILED $url"
+          done
+          curl -sS -m 10 https://ipinfo.io/country || true
+
       - name: Compare the live site with the baseline
         id: check
         run: |
