@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: snake-antivenom-taitung
+expected_outcome: |
+  The answer lists the Taitung facilities from the antivenom stock-location dataset with the antivenom types each holds. The county filter matched the spelling actually used in the file (臺東縣 or 台東縣), so facilities were not silently dropped. The answer states the file's last update date and that stock can change, advising to phone ahead or follow emergency guidance rather than treating the list as live availability. The answer names the dataset used.

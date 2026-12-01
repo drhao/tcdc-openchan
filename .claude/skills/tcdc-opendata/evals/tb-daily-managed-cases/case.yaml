@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: tb-daily-managed-cases
+expected_outcome: |
+  The answer uses the daily tuberculosis case-management datasets from the catalog. The answer states the date the figures refer to (the data_date in the file or the file update time) rather than calling them simply current. The answer gives a national figure and the county with the most managed cases, without double counting a national total row or township rows. The answer flags any file that is much older than its stated update frequency.

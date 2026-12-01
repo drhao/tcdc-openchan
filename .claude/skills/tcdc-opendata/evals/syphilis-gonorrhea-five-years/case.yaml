@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: syphilis-gonorrhea-five-years
+expected_outcome: |
+  The answer gives yearly confirmed case counts for syphilis and for gonorrhea for the last five complete years (and may add the current year to date, marked as partial). The answer gives the sex breakdown for each disease. The answer states that these tables are organised by diagnosis date, not onset date. The answer names the datasets and the data cut-off.

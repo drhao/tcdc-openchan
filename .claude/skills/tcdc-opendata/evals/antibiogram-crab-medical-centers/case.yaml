@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: antibiogram-crab-medical-centers
+expected_outcome: |
+  The answer uses the hospital antibiogram summary dataset (not the isolate-level Salmonella files). The answer gives a yearly non-susceptible proportion for Acinetobacter baumannii against one or more carbapenems at medical centers, computed from the tested and non-susceptible counts. The answer names which antibiotic(s) were used to represent carbapenems and the years covered. The answer notes that this is non-susceptibility among tested isolates reported by hospitals, and names the dataset.

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: diarrhea-activity-vs-past-years
+expected_outcome: |
+  The answer uses the diarrhea visit datasets (health-insurance and/or emergency surveillance), not a notifiable-disease case table. The answer compares recent weeks with the same weeks of the previous three years, with figures. The answer does not claim an official epidemic threshold was crossed or not crossed unless a threshold is in the data; it says the open data carries no threshold. Health-insurance and emergency figures are not added together, and the possibly incomplete latest week is flagged. The answer names the datasets and the latest week covered.

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: biosafety-rg3-archives
+expected_outcome: |
+  The answer gives laboratory counts by biosafety level from the BSL lab statistics dataset. The answer says that the RG3 dataset is published as an archive the script only lists (not parsed), and either reports what could be read from it by other safe means or states plainly what could not be determined. No figures are invented for the parts that could not be read. The answer names the datasets and their update dates.

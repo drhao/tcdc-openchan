@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: childhood-vaccine-coverage-lowest
+expected_outcome: |
+  The answer uses the childhood immunization coverage dataset and the file for the latest available year, stating which year it is. The answer names the three counties with the lowest coverage for the third dose of the 5-in-1 vaccine, with their rates. County names are reported as the file spells them and no county is dropped by a spelling mismatch. The answer explains what the figure is as far as the catalog describes it (cohort or definition), or says the definition is not given.

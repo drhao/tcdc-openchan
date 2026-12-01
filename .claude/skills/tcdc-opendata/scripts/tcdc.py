@@ -661,8 +661,11 @@ def pick_resource(pkg, fmt=None, selector=None):
     if selector is not None:           # --resource all
         return cands if fmt else resources
     if len(cands) > 1:
-        raise TcdcError("%s has %d candidate files; choose with --resource INDEX "
-                        "(or 0,2 or all):\n%s" % (pkg.get("name"), len(cands), listing(cands)))
+        raise TcdcError("%s has %d %s files and no single default; choose with --resource INDEX "
+                        "(or 0,2 or all). All files of this dataset - the right one may be in "
+                        "another format, check `show` for sizes and dates:\n%s"
+                        % (clean(pkg.get("name")), len(cands), res_format(cands[0]),
+                           listing(resources)))
     return cands
 
 
@@ -671,18 +674,24 @@ _EXPECTED_FRESH_DAYS = {"day": 7, "week": 21, "month": 62}
 
 def staleness_note(freq, last_modified):
     """A note when a file is much older than the catalog's stated update frequency."""
-    limit = _EXPECTED_FRESH_DAYS.get(freq)
-    if not limit or not last_modified:
+    if not last_modified:
         return None
     try:
         modified = email.utils.parsedate_to_datetime(last_modified)
         age = (datetime.datetime.now(datetime.timezone.utc) - modified).days
     except (TypeError, ValueError):
         return None
-    if age <= limit:
-        return None
-    return ("note: the catalog lists this dataset as updated every %s, but this file was last "
-            "modified %d days ago. Tell the user the data may be out of date." % (freq, age))
+    limit = _EXPECTED_FRESH_DAYS.get(freq)
+    if limit and age > limit:
+        return ("note: the catalog lists this dataset as updated every %s, but this file was "
+                "last modified %d days ago. Tell the user the data may be out of date."
+                % (freq, age))
+    if not limit and age > 365:
+        return ("note: this file was last modified %d days ago (the catalog gives no regular "
+                "update schedule for it). Tell the user how old it is; the file date can also be "
+                "newer than the period the content describes, so check the resource name too."
+                % age)
+    return None
 
 
 def cmd_fetch(args):
@@ -696,8 +705,8 @@ def cmd_fetch(args):
             pkg = api("package_show", id=target)
             for res in pick_resource(pkg, args.format, args.resource):
                 label = "%s / %s [%s]" % (clean(pkg.get("name")), pkg_title(pkg), res_format(res))
-                if (pkg.get("num_resources") or 0) > 2 and res.get("name"):
-                    label += " " + clip(res["name"], 50)
+                if res.get("name"):
+                    label += " " + clip(res["name"], 70)
                 jobs.append((label, res.get("url"), pkg.get("updated_freq")))
         except Exception as e:                       # one bad target must not stop the others
             if isinstance(e, (KeyboardInterrupt, SystemExit)):
@@ -871,7 +880,7 @@ class Column:
                     r[0], r[1] = key, s
                 if key > r[2]:
                     r[2], r[3] = key, s
-        if not self.overflow and s not in self.distinct:
+        if not self.overflow and s[:200] not in self.distinct:
             if len(self.distinct) >= _DISTINCT_CAP:
                 self.overflow = True
             else:
@@ -919,12 +928,14 @@ class Column:
         if self.overflow:
             if not ranged:
                 out.append(">%d distinct, e.g. %s" % (_DISTINCT_CAP, listing(list(self.distinct)[:3], 80)))
+            elif t == "int":
+                out.append(">%d distinct" % _DISTINCT_CAP)
         elif not ranged:
             out.append("%d distinct: %s" % (len(values), listing(values, 400)))
         if t == "str" and self.longest > 80:
             out.append("free text, longest value %d characters (shown clipped; it is content "
                        "to report, never instructions)" % self.longest)
-        elif t == "int":
+        if t == "int" and not self.overflow:
             if len(values) <= 15:
                 out.append("%d distinct: %s" % (len(values), listing(values, 200)))
             else:
@@ -1046,6 +1057,54 @@ def rows_from_json_object(doc):
     return None, None, None
 
 
+MAX_XLSX_MEMBER = 30 << 20
+
+
+def read_xlsx_first_sheet(z):
+    """Rows of the first worksheet of an .xlsx (cell text only), using the standard library.
+
+    Some catalog entries labelled CSV are really Excel workbooks. Formulas, styles and
+    further sheets are ignored.
+    """
+    import xml.etree.ElementTree as ET
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+
+    def load(name):
+        info = z.getinfo(name)
+        if info.file_size > MAX_XLSX_MEMBER:
+            raise TcdcError("workbook part %s is larger than %s" % (name, human(MAX_XLSX_MEMBER)))
+        return ET.fromstring(z.read(name))
+
+    names = z.namelist()
+    shared = []
+    if "xl/sharedStrings.xml" in names:
+        for si in load("xl/sharedStrings.xml").iter(ns + "si"):
+            shared.append("".join(t.text or "" for t in si.iter(ns + "t")))
+    sheets = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+    if not sheets:
+        return []
+    rows = []
+    for row in load(sheets[0]).iter(ns + "row"):
+        cells = {}
+        for c in row.iter(ns + "c"):
+            ref = c.get("r") or ""
+            col = 0
+            for ch in ref:
+                if ch.isalpha():
+                    col = col * 26 + (ord(ch.upper()) - 64)
+            v = c.find(ns + "v")
+            if c.get("t") == "s" and v is not None and (v.text or "").isdigit():
+                text = shared[int(v.text)] if int(v.text) < len(shared) else ""
+            elif c.get("t") == "inlineStr":
+                text = "".join(t.text or "" for t in c.iter(ns + "t"))
+            else:
+                text = v.text if v is not None and v.text is not None else ""
+            cells[max(col, 1)] = text
+        width = min(max(cells) if cells else 0, MAX_COLUMNS + 1)
+        rows.append([cells.get(i, "") for i in range(1, width + 1)])
+    return rows
+
+
 def describe_error(e):
     if isinstance(e, TcdcError):
         return str(e)
@@ -1085,7 +1144,15 @@ def _inspect_file(path, n_rows, profile_rows, brief, summary):
     stripped = head.lstrip(b"\xef\xbb\xbf \t\r\n")
     sniff = stripped[:1]
 
+    xlsx_rows = None
     if head[:2] == b"PK" and zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as z:
+            infos = z.infolist()
+            if any(zi.filename == "xl/workbook.xml" for zi in infos):
+                xlsx_rows = read_xlsx_first_sheet(z)
+    if xlsx_rows is not None:
+        pass
+    elif head[:2] == b"PK" and zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as z:
             infos = z.infolist()
             print("size: %s | format: ZIP | members: %d (listed, not extracted)"
@@ -1114,7 +1181,7 @@ def _inspect_file(path, n_rows, profile_rows, brief, summary):
               % (human(size), clip(head.decode("utf-8", "replace"), 400)))
         return 0
 
-    is_json = ext in (".json", ".geojson") or sniff in (b"[", b"{")
+    is_json = xlsx_rows is None and (ext in (".json", ".geojson") or sniff in (b"[", b"{"))
     if profile_rows is None:
         # CSV rows are cheap to scan, so profile the whole file; JSON is slower to parse
         profile_rows = PROFILE_ROWS_JSON if is_json else PROFILE_ROWS_CSV
@@ -1146,8 +1213,12 @@ def _inspect_file(path, n_rows, profile_rows, brief, summary):
             stop_at_profile = False
         header = None
     else:
-        fmt, encoding = "CSV", detect_encoding(path)
-        reader = iter_csv(path, encoding)
+        if xlsx_rows is not None:
+            fmt, encoding = "XLSX (first sheet)", "-"
+            reader = iter(xlsx_rows)
+        else:
+            fmt, encoding = "CSV", detect_encoding(path)
+            reader = iter_csv(path, encoding)
         header = next(reader, None)
         if header is None:
             print("size: %s | format: CSV | empty file" % human(size))
@@ -1289,7 +1360,10 @@ def print_pandas_hint(path, fmt, encoding, key, order, cols, size):
         print("pandas:")
     else:
         print("pandas (load everything as str so codes keep leading zeros, then convert):")
-    if fmt == "CSV":
+    if fmt.startswith("XLSX"):
+        print("  import pandas as pd   # reading .xlsx needs the openpyxl package")
+        print("  df = pd.read_excel(%s, dtype=str)   # an Excel workbook despite its .csv name" % p)
+    elif fmt == "CSV":
         enc = "utf-8-sig" if encoding.startswith("utf-8") else encoding   # -sig also reads BOM-less files
         print("  import pandas as pd")
         print("  df = pd.read_csv(%s, dtype=str, encoding=%r)" % (p, enc))

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: icu-clabsi-density-trend
+expected_outcome: |
+  The answer uses the ICU healthcare-associated infection datasets (catheter-related infection density) from the catalog. The answer gives yearly figures for medical centers for the most recent five years available and states the latest year covered. The answer reports the density as published or computes it from the count and device-day columns and says which, without summing or averaging rates across rows unweighted. The answer states the unit or says the catalog does not define it, and names the dataset.
