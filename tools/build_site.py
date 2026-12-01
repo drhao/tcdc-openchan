@@ -238,7 +238,7 @@ def main():
 </div></section>
 
 <footer><div class="wrap">
-  tcdc-opendata {version}｜頁面產生於 {built}｜<a href="{repo}">原始碼</a>｜<a href="{repo}/blob/main/CHANGELOG.md">更新紀錄</a>
+  tcdc-opendata {version}｜頁面產生於 {built}｜<a href="{repo}">原始碼</a>｜<a href="{repo}/blob/main/CHANGELOG.md">更新紀錄</a>｜<a href="{repo}/blob/main/LICENSE">授權條款</a>（可使用與原樣分享，不得散布修改版）
 </div></footer>
 </body>
 </html>

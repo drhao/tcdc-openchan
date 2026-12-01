@@ -87,7 +87,7 @@ python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py version --check
 python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py feedback
 ```
 
-Claude 在使用這個 skill 的過程中如果發現 skill 本身的問題，會在回覆最後告訴你，並擬好一則不含你的提問與資料的回報內容；經你同意後才會以你的 GitHub 帳號送出（標籤 `agent-feedback`），不會自動回傳任何資訊。也歡迎直接送 pull request。
+Claude 在使用這個 skill 的過程中如果發現 skill 本身的問題，會在回覆最後告訴你，並擬好一則不含你的提問與資料的回報內容；經你同意後才會以你的 GitHub 帳號送出（標籤 `agent-feedback`），不會自動回傳任何資訊。也歡迎直接送 pull request（條款見 [LICENSE](LICENSE)）。
 
 ## 圖表樣式
 
@@ -156,6 +156,10 @@ python3 tools/build_site.py
 ```bash
 claude plugin eval . --allow-tools Write,Edit,Bash
 ```
+
+## 授權
+
+可以免費下載、安裝、使用，也可以原封不動地分享；為了自己使用而修改也可以。**未經同意不得散布修改過的版本**。想修正或改進，請用 issue 或 pull request 提出。完整條款見 [LICENSE](LICENSE)。
 
 ## 資料來源與授權
 

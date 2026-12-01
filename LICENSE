@@ -1,0 +1,43 @@
+tcdc-opendata 使用授權條款
+tcdc-opendata Licence
+
+Copyright (c) 2026 drhao (https://github.com/drhao). All rights reserved except as
+granted below. 著作權所有，除下列明示授權外保留一切權利。
+
+中文
+
+1. 允許：任何人可以免費下載、安裝與使用本專案（包含交由 AI agent 使用），不限個人、
+   機關或商業用途；也可以原封不動地轉載或分享本專案的完整內容，但須保留本授權條款
+   與著作權聲明，並註明來源 https://github.com/drhao/tcdc-openchan 。
+2. 允許：為了自己使用而在自己的電腦或組織內部修改。
+3. 不允許：未經著作權人書面同意，散布、公開發表或再授權任何修改過的版本、節錄改寫的
+   版本，或把本專案的內容併入其他作品後散布。
+4. 歡迎透過 GitHub 的 issue 與 pull request 提出修正。提交 pull request 即表示同意
+   著作權人可以依本條款或其他條款使用、修改並散布該貢獻。
+5. 本授權不涵蓋第三方內容：衛生福利部疾病管制署開放資料依其平台標示的授權；圖表樣式
+   指引（epi-dataviz-styleguide）依其自身的授權。
+6. 本專案依「現狀」提供，不附任何明示或默示的保證。使用本專案或其產出所生的任何結果，
+   著作權人不負責任。內容為監測統計的處理工具，不構成醫療建議。
+
+English
+
+1. Permitted: anyone may download, install and use this project (including through AI
+   agents) free of charge for personal, institutional or commercial purposes, and may
+   share complete, unmodified copies, provided this licence and the copyright notice are
+   kept and the source https://github.com/drhao/tcdc-openchan is credited.
+2. Permitted: modifying it for your own use, on your own machines or inside your own
+   organisation.
+3. Not permitted without the copyright holder's written consent: distributing, publishing
+   or sublicensing any modified or adapted version, or distributing works that incorporate
+   material from this project.
+4. Corrections are welcome as GitHub issues and pull requests. By submitting a pull request
+   you agree that the copyright holder may use, modify and distribute your contribution
+   under this or any other terms.
+5. Third-party material is not covered: Taiwan CDC open data is under the licences shown on
+   its platform; the chart style guide (epi-dataviz-styleguide) is under its own licence.
+6. The project is provided "as is", without warranty of any kind. The copyright holder is
+   not liable for any outcome of using it or its output. It is a tool for handling
+   surveillance statistics and is not medical advice.
+
+If the two language versions differ, the Chinese version prevails.
+兩種語言版本如有出入，以中文版為準。
