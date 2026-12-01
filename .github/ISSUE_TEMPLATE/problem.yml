@@ -1,0 +1,33 @@
+name: 回報問題
+description: 腳本出錯、數字不對、說明與資料不符，或 skill 的指示讓 Claude 做錯事
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: 請不要貼上私人資料。能用公開資料集重現的問題，只需要資料集名稱與指令。
+  - type: textarea
+    id: what
+    attributes:
+      label: 發生了什麼
+      description: 你問了什麼（可以改寫成不含私人資訊的版本）、得到什麼、你預期的是什麼
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: 指令與輸出
+      description: 如果知道是哪個 tcdc.py 指令，貼上指令與它印出的內容
+      render: text
+  - type: input
+    id: dataset
+    attributes:
+      label: 相關的資料集名稱
+      placeholder: 例如 aagstable-dengue
+  - type: textarea
+    id: env
+    attributes:
+      label: 版本資訊
+      description: 執行 `python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py feedback`，貼上它印出的 skill version、python、system 三行
+      render: text
+    validations:
+      required: true

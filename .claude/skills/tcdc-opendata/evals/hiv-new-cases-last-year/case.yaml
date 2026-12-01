@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: hiv-new-cases-last-year
+expected_outcome: |
+  回答使用 HIV 感染的統計表，說明該表的日期基準（診斷或建檔，而非發病日）與是否區分國籍，給出去年的總數、性別與年齡層分布，並註明資料來源與截止時間。

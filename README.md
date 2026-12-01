@@ -58,6 +58,7 @@ python3 .claude/skills/tcdc-opendata/scripts/tcdc.py fetch aagstable-dengue
 | `week` | 疾管署流行病學週與日期互換 |
 | `cache` | 列出已快取的檔案 |
 | `version` | 顯示版本；加 `--check` 檢查是否有新版 |
+| `feedback` | 顯示回報問題的網址與需要附上的版本資訊 |
 
 快取位置預設為 `~/.cache/tcdc-opendata`，可用環境變數 `TCDC_CACHE_DIR` 更改。
 
@@ -76,6 +77,16 @@ python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py version --check
 
 怎麼更新：用連結方式安裝的人在 clone 的資料夾執行 `git pull`；用複製方式安裝的人重新複製一次資料夾。更新後開新的 Claude Code session 才會載入新版。
 
+## 回報問題與建議
+
+發現腳本出錯、數字不對、說明與資料不符，或有想加的功能，請到 [Issues](https://github.com/drhao/tcdc-openchan/issues/new/choose) 選擇表單回報。回報時請附上版本資訊：
+
+```bash
+python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py feedback
+```
+
+Claude 在使用這個 skill 的過程中如果發現 skill 本身的問題，會在回覆最後告訴你，並擬好一則不含你的提問與資料的回報內容；經你同意後才會以你的 GitHub 帳號送出（標籤 `agent-feedback`），不會自動回傳任何資訊。也歡迎直接送 pull request。
+
 ## 圖表樣式
 
 需要畫圖而沒有指定樣式時，這個 skill 會依 [epi-dataviz-styleguide](https://github.com/drhao/epi-dataviz-styleguide/tree/main/skill) 的 `epidemic-dataviz` skill 繪製。建議一併安裝該 skill（安裝方式見該 repo 的說明）；未安裝時 agent 會從該 repo 取得指引。
@@ -93,7 +104,7 @@ python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py version --check
 ├── scripts/tcdc.py               搜尋、顯示、下載、檢視、週別換算
 ├── references/datasets.md        各類資料集的欄位、涵蓋期間與已知陷阱
 ├── references/api-notes.md       CKAN API 回應格式與本站特有欄位
-└── evals/                        13 個測試情境與檢核條件
+└── evals/                        20 個測試情境與檢核條件
 demos/                            示範圖表的繪圖程式
 docs/                             介紹網頁（GitHub Pages）與示範圖
 tools/check_upstream.py           檢查疾管署網站是否有會影響 skill 的變動

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: mpox-synonym-search
+expected_outcome: |
+  回答找到 M痘（猴痘）的資料集（名稱不叫猴痘），給出今年的確定病例數與本土/境外移入的分別，並註明資料來源、日期基準與截止時間。

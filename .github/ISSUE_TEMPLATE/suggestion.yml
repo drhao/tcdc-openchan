@@ -1,0 +1,20 @@
+name: 建議或新功能
+description: 想讓 skill 多會一件事、補一類資料集的說明，或改進現有做法
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 你想做到什麼
+      description: 描述實際的使用情境，例如你問了 Claude 什麼、希望它怎麼回答
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: 現在的狀況
+      description: 目前 skill 怎麼處理這個情境、哪裡不夠
+  - type: input
+    id: dataset
+    attributes:
+      label: 相關的資料集名稱（如果有）

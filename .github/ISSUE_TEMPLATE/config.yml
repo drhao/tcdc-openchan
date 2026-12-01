@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 疾管署資料開放平台
+    url: https://data.cdc.gov.tw
+    about: 資料內容本身的問題（數字、欄位定義、檔案更新）請洽資料提供機關；這裡只處理 skill 的問題。

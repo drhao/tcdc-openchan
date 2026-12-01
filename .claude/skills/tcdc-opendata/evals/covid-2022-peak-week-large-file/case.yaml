@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: covid-2022-peak-week-large-file
+expected_outcome: |
+  回答使用 2023 年 3 月以前病例定義的嚴重特殊傳染性肺炎週資料（數十 MB 的檔案），指出 2022 年病例數最高的週別、病例數與起訖日期，說明該數字屬於舊通報定義，並註明資料來源。

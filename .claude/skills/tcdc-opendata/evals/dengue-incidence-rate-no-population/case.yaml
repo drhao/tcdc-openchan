@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: dengue-incidence-rate-no-population
+expected_outcome: |
+  回答說明開放資料目錄沒有人口數、無法只靠這份資料算出每十萬人口發生率；不捏造人口數；提供各縣市病例數排名作為替代，並說明若使用者提供人口資料即可計算。

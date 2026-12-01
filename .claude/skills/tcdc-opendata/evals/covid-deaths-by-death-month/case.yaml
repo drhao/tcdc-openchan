@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: covid-deaths-by-death-month
+expected_outcome: |
+  回答使用依死亡日統計的新冠併發重症死亡資料集（而非依發病日的），列出今年各月死亡病例數與合計，並註明資料集與截止時間。

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: top-five-notifiable-diseases-this-year
+expected_outcome: |
+  回答比較多種法定傳染病今年的確定病例數（跨多個資料集），列出前五名與病例數，說明比較範圍（納入哪些疾病/資料集、日期基準、是否含境外移入）與資料截止時間；過程中不把大量資料內容讀進對話。
