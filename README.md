@@ -129,6 +129,8 @@ python3 tools/check_upstream.py
 
 這項檢查要從台灣的網路執行。實測（2026-12-01）GitHub 代管的機器（位於美國）連不上 `data.cdc.gov.tw` 與 `od.cdc.gov.tw`，所以 `.github/workflows/upstream-check.yml` 的每週排程目前是關閉的，只保留手動觸發；若有在台灣的 self-hosted runner，把檔案裡註解掉的排程還原即可，它會在有變動時開一個標籤為 `upstream-change` 的 issue。
 
+要在台灣的電腦上定期執行，可用 `tools/run_weekly_check.sh`：它執行檢查、把結果記到 `~/Library/Logs/tcdc-upstream-check.log`，有需要處理的變動時用 GitHub CLI 開（或更新）一個標籤為 `upstream-change` 的 issue。在 macOS 上用 launchd 排程時，專案要放在「文件」「桌面」「下載」以外的位置（例如另外 clone 一份到 `~/Library/Application Support/`），否則系統的隱私保護會擋下背景工作讀取腳本。
+
 `tools/sweep_datasets.py` 是更完整的版本：用 skill 自己的腳本把目錄裡每個資料集的 CSV 都下載檢視一遍，列出解析失敗或異常的檔案，並重新產生 `references/all-datasets.md`（全部資料集的列數、涵蓋期間與欄位索引）。需要幾分鐘。
 
 ```bash
