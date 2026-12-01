@@ -19,6 +19,7 @@ tcdc() { python3 "${CLAUDE_SKILL_DIR}/scripts/tcdc.py" "$@"; }
 
 - 如果上面那行的路徑還是字面上的 `${CLAUDE_SKILL_DIR}`（代表它沒被代換，例如你是直接讀檔而不是經由 Skill 工具載入），請改成這份 SKILL.md 所在目錄的絕對路徑，否則會變成執行 `/scripts/tcdc.py` 而失敗。
 - shell 狀態不會跨 Bash 呼叫保留，每次呼叫的開頭都要重新定義函式。不要寫成 `TCDC="python3 ..."; $TCDC ...`，zsh 不會把變數拆成多個字。
+- 這些主機不接受部分境外網路的連線。指令若回報連不上或逾時（`cannot reach`、`timed out`），而你是在雲端或境外環境執行，原因多半是這個；告訴使用者需要在能連到 `data.cdc.gov.tw` 的網路（例如台灣的電腦）上執行，不要反覆重試。
 - 不要同時平行跑多個 `tcdc` 指令：目錄後端在併發時偶爾會回傳空結果。要查多個東西就寫在同一個 Bash 呼叫裡依序執行。
 
 ## 核心原則：資料留在磁碟，context 只放摘要
@@ -179,6 +180,7 @@ print(df.groupby("發病年份")["確定病例數"].sum().tail(10).to_string())
 ## 參考文件
 
 - [references/datasets.md](references/datasets.md) — 各類資料集的欄位、涵蓋期間與已知陷阱（健保/急診就診、COVID 的三種病名、登革熱聚集區、結核病、抗藥性等）。選定資料集類型後先讀對應段落。
+- [references/all-datasets.md](references/all-datasets.md) — 自動產生的全部資料集索引：每個 CSV 的列數、涵蓋期間與欄位。檔案很長（約 100 KB），不要整份讀；用 `grep` 找病名、欄位名或資料集名稱，例如要找「哪些資料集有某個欄位」或一次比較多個資料集的欄位時。
 - [references/api-notes.md](references/api-notes.md) — 需要直接打 CKAN API（自訂 Solr 查詢、facet）時的回應格式與本站特有欄位。
 
 腳本只允許連到 `*.cdc.gov.tw`；其他主機需明確加 `--allow-host`。

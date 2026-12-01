@@ -25,6 +25,8 @@ mkdir -p ~/.claude/skills && ln -s ~/tcdc-openchan/.claude/skills/tcdc-opendata 
 
 需要 Python 3.8 以上；腳本只用標準函式庫。分析階段建議安裝 pandas。
 
+疾管署的開放資料主機不接受部分境外網路的連線（實測美國的雲端機器連不上），所以這個 skill 要在能連到 `data.cdc.gov.tw` 的網路環境使用，例如在台灣的電腦上；在境外的雲端環境執行會逾時。
+
 ## 使用
 
 安裝後直接用自然語言提問，例如：
@@ -103,6 +105,7 @@ Claude 在使用這個 skill 的過程中如果發現 skill 本身的問題，�
 ├── VERSION                       版本號
 ├── scripts/tcdc.py               搜尋、顯示、下載、檢視、週別換算
 ├── references/datasets.md        各類資料集的欄位、涵蓋期間與已知陷阱
+├── references/all-datasets.md    自動產生的全部資料集索引
 ├── references/api-notes.md       CKAN API 回應格式與本站特有欄位
 └── evals/                        20 個測試情境與檢核條件
 demos/                            示範圖表的繪圖程式
@@ -110,7 +113,8 @@ docs/                             介紹網頁（GitHub Pages）與示範圖
 tools/check_upstream.py           檢查疾管署網站是否有會影響 skill 的變動
 tools/baseline.json               上述檢查的比對基準
 tools/build_site.py               重新產生 docs/index.html
-.github/workflows/                每週自動執行上游檢查
+tools/sweep_datasets.py           全部資料集的機械檢查，並產生資料集索引
+.github/workflows/                上游檢查的 workflow（手動觸發；排程見「維護」）
 ```
 
 ## 維護：檢查上游變動
@@ -123,7 +127,13 @@ python3 tools/check_upstream.py
 
 它檢查：目錄是否正常回應、資料集與檔案的增減、每個 CSV 的欄位名稱（只抓檔頭，不下載整個檔案）、幾個代表性檔案的類別值（新代碼、新年齡分組、地名寫法）、每日更新的檔案是否仍在更新、週別換算是否仍與官方年週對照表一致、搜尋行為是否改變。結束碼 0 表示沒有需要處理的變動，1 表示有，2 表示檢查本身無法執行。
 
-這項檢查由 GitHub Actions 每週自動執行一次（`.github/workflows/upstream-check.yml`，每週二台灣時間 10:00，也可以在 Actions 頁面手動觸發）。有需要處理的變動時，它會開一個標籤為 `upstream-change` 的 issue 並附上報告；已有未關閉的同類 issue 時則在上面留言。連續三次都連不上網站時，該次執行會標示為失敗。GitHub 會在 repo 超過 60 天沒有任何活動時自動停用排程，屆時到 Actions 頁面重新啟用即可。
+這項檢查要從台灣的網路執行。實測（2026-12-01）GitHub 代管的機器（位於美國）連不上 `data.cdc.gov.tw` 與 `od.cdc.gov.tw`，所以 `.github/workflows/upstream-check.yml` 的每週排程目前是關閉的，只保留手動觸發；若有在台灣的 self-hosted runner，把檔案裡註解掉的排程還原即可，它會在有變動時開一個標籤為 `upstream-change` 的 issue。
+
+`tools/sweep_datasets.py` 是更完整的版本：用 skill 自己的腳本把目錄裡每個資料集的 CSV 都下載檢視一遍，列出解析失敗或異常的檔案，並重新產生 `references/all-datasets.md`（全部資料集的列數、涵蓋期間與欄位索引）。需要幾分鐘。
+
+```bash
+python3 tools/sweep_datasets.py
+```
 
 依報告更新 skill 之後，重建基準並提交：
 

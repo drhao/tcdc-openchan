@@ -19,4 +19,5 @@
 - 問題回報：`feedback` 指令、GitHub issue 表單，以及 agent 發現 skill 缺陷時擬稿、經使用者同意才送出的流程。
 - `evals/`：20 個測試情境、91 條檢核條件。
 - `demos/` 與介紹網頁：六張示範圖與繪圖程式。
-- `tools/check_upstream.py`：比對疾管署網站現況與基準，找出會影響 skill 的變動；由 GitHub Actions 每週執行，有變動時開 issue。
+- `tools/check_upstream.py`：比對疾管署網站現況與基準，找出會影響 skill 的變動。GitHub 代管的機器連不上疾管署開放資料主機，所以 workflow 只保留手動觸發。
+- `tools/sweep_datasets.py`：對全部資料集執行 fetch 與 inspect，並產生 `references/all-datasets.md` 索引。

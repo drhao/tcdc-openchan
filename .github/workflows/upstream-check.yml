@@ -1,11 +1,17 @@
 name: Upstream check
 
-# Compares Taiwan CDC's open-data site with tools/baseline.json once a week and opens an
-# issue when something changed that the skill may need to follow. No model calls.
+# Compares Taiwan CDC's open-data site with tools/baseline.json and opens an issue when
+# something changed that the skill may need to follow. No model calls.
+#
+# The weekly schedule is switched off: data.cdc.gov.tw and od.cdc.gov.tw do not answer
+# connections from GitHub-hosted runners (tested 2026-12-01 from a US runner: both time out,
+# while nidss.cdc.gov.tw and www.cdc.gov.tw respond). Run tools/check_upstream.py from a
+# machine in Taiwan instead, or point this job at a self-hosted runner there and restore:
+#
+#   schedule:
+#     - cron: "0 2 * * 2"   # Tuesdays 10:00 Taiwan time, after the weekly data refresh
 
 on:
-  schedule:
-    - cron: "0 2 * * 2"   # Tuesdays 10:00 Taiwan time, after the weekly data refresh
   workflow_dispatch:
 
 permissions:
