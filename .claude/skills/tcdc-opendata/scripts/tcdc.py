@@ -1044,30 +1044,75 @@ def cmd_inspect(args):
                         args.profile_rows, brief=args.brief)
 
 
-def epi_week_start(year, week=1):
-    """First day (Sunday) of a Taiwan CDC epidemiological week.
+NEW_WEEK_RULE_FROM = 2010
 
-    Weeks run Sunday-Saturday and week 1 is the week containing 4 January (the same rule
-    as US MMWR weeks). Checked against the CDC's own daily vs weekly dengue files.
+
+def _sunday_on_or_before(day):
+    return day - datetime.timedelta(days=(day.weekday() + 1) % 7)
+
+
+def epi_week_start(year, week=1):
+    """First day of a Taiwan CDC epidemiological week.
+
+    2010 onward: weeks run Sunday-Saturday and week 1 is the week containing 4 January
+    (the same rule as US MMWR weeks). Checked against the CDC's daily vs weekly dengue
+    files: every week of 2010-2026 agrees.
+
+    Before 2010 the case tables use an older convention: week 1 starts on 1 January and
+    ends on the first Saturday, later weeks run Sunday-Saturday, and the last week is cut
+    at 31 December (so most years have a short week 53). 2009-W53 runs on to 2 Jan 2010,
+    where the new rule takes over. Checked on the dengue case tables for 2003-2009.
     """
-    jan4 = datetime.date(year, 1, 4)
-    first = jan4 - datetime.timedelta(days=(jan4.weekday() + 1) % 7)
-    return first + datetime.timedelta(weeks=week - 1)
+    if year >= NEW_WEEK_RULE_FROM:
+        return _sunday_on_or_before(datetime.date(year, 1, 4)) + datetime.timedelta(weeks=week - 1)
+    jan1 = datetime.date(year, 1, 1)
+    if week == 1:
+        return jan1
+    return _sunday_on_or_before(jan1) + datetime.timedelta(weeks=week - 1)
+
+
+def epi_week_end(year, week):
+    if year >= NEW_WEEK_RULE_FROM:
+        return epi_week_start(year, week) + datetime.timedelta(days=6)
+    full = (_sunday_on_or_before(datetime.date(year, 1, 1))
+            + datetime.timedelta(weeks=week - 1, days=6))
+    last = (epi_week_start(NEW_WEEK_RULE_FROM) - datetime.timedelta(days=1)
+            if year == NEW_WEEK_RULE_FROM - 1 else datetime.date(year, 12, 31))
+    return min(full, last)
 
 
 def epi_week_of(day):
-    year = day.year + 1
-    while epi_week_start(year) > day:
-        year -= 1
-    return year, (day - epi_week_start(year)).days // 7 + 1
+    switch = epi_week_start(NEW_WEEK_RULE_FROM)
+    if day >= switch:
+        year = day.year + 1
+        while epi_week_start(year) > day:
+            year -= 1
+        return year, (day - epi_week_start(year)).days // 7 + 1
+    year = min(day.year, NEW_WEEK_RULE_FROM - 1)     # 1-2 Jan 2010 still belong to 2009-W53
+    first_sunday = _sunday_on_or_before(datetime.date(year, 1, 1))
+    week = (day - first_sunday).days // 7 + 1
+    return year, min(week, weeks_in_year(year))
 
 
 def weeks_in_year(year):
-    return (epi_week_start(year + 1) - epi_week_start(year)).days // 7
+    if year >= NEW_WEEK_RULE_FROM:
+        return (epi_week_start(year + 1) - epi_week_start(year)).days // 7
+    first_sunday = _sunday_on_or_before(datetime.date(year, 1, 1))
+    return (datetime.date(year, 12, 31) - first_sunday).days // 7 + 1
+
+
+_RULE_NEW = ("rule (2010 onward): Sunday-Saturday weeks; week 1 contains 4 January; "
+             "a year has 52 or 53 weeks")
+_RULE_OLD = ("rule (case tables before 2010): week 1 starts 1 January and ends the first "
+             "Saturday; later weeks run Sunday-Saturday; the last week is cut at 31 December, "
+             "so most years have a short week 53. Verified on dengue case tables only.")
 
 
 def cmd_week(args):
-    six = datetime.timedelta(days=6)
+    def span(year, week):
+        start, end = epi_week_start(year, week), epi_week_end(year, week)
+        return "%s (%s) .. %s (%s)" % (start, start.strftime("%a"), end, end.strftime("%a"))
+
     if args.date or args.year is None:
         try:
             day = (datetime.date.fromisoformat(args.date.replace("/", "-")) if args.date
@@ -1075,23 +1120,22 @@ def cmd_week(args):
         except ValueError:
             raise TcdcError("--date must look like 2026-12-01")
         year, week = epi_week_of(day)
-        start = epi_week_start(year, week)
-        print("%s falls in %d-W%02d (%s Sun .. %s Sat)" % (day, year, week, start, start + six))
+        print("%s falls in %d-W%02d = %s" % (day, year, week, span(year, week)))
     elif args.week is None:
-        n = weeks_in_year(args.year)
+        year, n = args.year, weeks_in_year(args.year)
         print("%d has %d epi weeks: W01 starts %s, W%02d ends %s"
-              % (args.year, n, epi_week_start(args.year), n, epi_week_start(args.year, n) + six))
+              % (year, n, epi_week_start(year), n, epi_week_end(year, n)))
     else:
+        year = args.year
         m = re.match(r"^[Ww]?(\d{1,2})(?:\s*-\s*[Ww]?(\d{1,2}))?$", args.week)
         if not m:
             raise TcdcError("week must look like 47 or 44-47")
         first, last = int(m.group(1)), int(m.group(2) or m.group(1))
-        if not 1 <= first <= last <= weeks_in_year(args.year):
-            raise TcdcError("%d has weeks 1..%d" % (args.year, weeks_in_year(args.year)))
+        if not 1 <= first <= last <= weeks_in_year(year):
+            raise TcdcError("%d has weeks 1..%d" % (year, weeks_in_year(year)))
         for week in range(first, last + 1):
-            start = epi_week_start(args.year, week)
-            print("%d-W%02d = %s (Sun) .. %s (Sat)" % (args.year, week, start, start + six))
-    print("rule: Sunday-Saturday weeks; week 1 contains 4 January; a year has 52 or 53 weeks")
+            print("%d-W%02d = %s" % (year, week, span(year, week)))
+    print(_RULE_NEW if year >= NEW_WEEK_RULE_FROM else _RULE_OLD)
     return 0
 
 
