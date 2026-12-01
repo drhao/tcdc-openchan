@@ -1054,14 +1054,18 @@ def _sunday_on_or_before(day):
 def epi_week_start(year, week=1):
     """First day of a Taiwan CDC epidemiological week.
 
-    2010 onward: weeks run Sunday-Saturday and week 1 is the week containing 4 January
-    (the same rule as US MMWR weeks). Checked against the CDC's daily vs weekly dengue
-    files: every week of 2010-2026 agrees.
+    2010 onward: weeks run Sunday-Saturday and week 1 is the week containing 4 January.
+    This is the definition Taiwan CDC publishes in the NIDSS FAQ
+    (https://nidss.cdc.gov.tw/Home/FAQContent).
 
-    Before 2010 the case tables use an older convention: week 1 starts on 1 January and
-    ends on the first Saturday, later weeks run Sunday-Saturday, and the last week is cut
-    at 31 December (so most years have a short week 53). 2009-W53 runs on to 2 Jan 2010,
-    where the new rule takes over. Checked on the dengue case tables for 2003-2009.
+    Before 2010 an older convention applies: week 1 starts on 1 January and ends on the
+    first Saturday, later weeks run Sunday-Saturday, and the last week is cut at
+    31 December (so most years have a short week 53). 2009-W53 runs on to 2 Jan 2010,
+    where the current rule takes over.
+
+    Both halves agree with the official date-to-week table
+    (https://nidss.cdc.gov.tw/config/DIM_CAL.csv) on every day it lists (2007-2026), and
+    with the daily vs weekly dengue case files for every week of 2003-2026.
     """
     if year >= NEW_WEEK_RULE_FROM:
         return _sunday_on_or_before(datetime.date(year, 1, 4)) + datetime.timedelta(weeks=week - 1)
@@ -1101,11 +1105,13 @@ def weeks_in_year(year):
     return (datetime.date(year, 12, 31) - first_sunday).days // 7 + 1
 
 
-_RULE_NEW = ("rule (2010 onward): Sunday-Saturday weeks; week 1 contains 4 January; "
-             "a year has 52 or 53 weeks")
-_RULE_OLD = ("rule (case tables before 2010): week 1 starts 1 January and ends the first "
-             "Saturday; later weeks run Sunday-Saturday; the last week is cut at 31 December, "
-             "so most years have a short week 53. Verified on dengue case tables only.")
+_RULE_NEW = ("rule (2010 onward, as published in the NIDSS FAQ): Sunday-Saturday weeks; "
+             "week 1 contains 4 January; a year has 52 or 53 weeks")
+_RULE_OLD = ("rule (before 2010): week 1 starts 1 January and ends the first Saturday; later "
+             "weeks run Sunday-Saturday; the last week is cut at 31 December, so most years "
+             "have a short week 53")
+_RULE_SOURCE = ("official date-to-week table (2007-2026): "
+                "https://nidss.cdc.gov.tw/config/DIM_CAL.csv")
 
 
 def cmd_week(args):
@@ -1136,6 +1142,7 @@ def cmd_week(args):
         for week in range(first, last + 1):
             print("%d-W%02d = %s" % (year, week, span(year, week)))
     print(_RULE_NEW if year >= NEW_WEEK_RULE_FROM else _RULE_OLD)
+    print(_RULE_SOURCE)
     return 0
 
 
