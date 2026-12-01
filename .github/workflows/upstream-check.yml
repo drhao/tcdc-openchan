@@ -1,0 +1,66 @@
+name: Upstream check
+
+# Compares Taiwan CDC's open-data site with tools/baseline.json once a week and opens an
+# issue when something changed that the skill may need to follow. No model calls.
+
+on:
+  schedule:
+    - cron: "0 2 * * 2"   # Tuesdays 10:00 Taiwan time, after the weekly data refresh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: upstream-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compare the live site with the baseline
+        id: check
+        run: |
+          set +e
+          for attempt in 1 2 3; do
+            python3 tools/check_upstream.py --quiet > report.md
+            code=$?
+            # 2 means the check itself could not run (site unreachable); retry before giving up
+            if [ "$code" != "2" ]; then break; fi
+            sleep 120
+          done
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - name: Open or update an issue when something needs attention
+        if: steps.check.outputs.code == '1'
+        run: |
+          gh label create upstream-change --color BFD4BB \
+            --description "The CDC open-data site changed; the skill may need an update" 2>/dev/null || true
+          existing=$(gh issue list --state open --label upstream-change --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file report.md
+          else
+            gh issue create --label upstream-change \
+              --title "疾管署開放資料有變動，請檢視 skill 是否需要更新" \
+              --body-file report.md
+          fi
+
+      - name: Fail when the check could not run
+        if: steps.check.outputs.code != '0' && steps.check.outputs.code != '1'
+        run: |
+          cat report.md
+          exit 1

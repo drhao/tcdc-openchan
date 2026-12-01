@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: severe-flu-trend-chart-styled
+expected_outcome: |
+  產生一張 PNG 圖檔，呈現最近五年全國流感併發重症每月確定病例數（依發病月）；圖表樣式依 epidemic-dataviz 視覺化指引（主色與配色順序、不把整體塗成紅色、座標軸從零開始等）；圖上或回覆中註明資料來源、日期基準與資料截止時間。

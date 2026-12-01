@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tcdc-opendata：讓 Claude Code 使用疾管署開放資料</title>
+<meta name="description" content="一個 Claude Code skill：搜尋台灣疾病管制署開放資料、下載並檢視資料檔、用 pandas 分析與繪圖。">
+<meta property="og:title" content="tcdc-opendata：讓 Claude Code 使用疾管署開放資料">
+<meta property="og:description" content="用一句話問台灣的傳染病監測數據，Claude 會找到正確的資料集、下載、分析並畫圖。">
+<meta property="og:image" content="demos/severe-flu-monthly.png">
+<style>
+:root{--bg:#fbfcfb;--card:#fff;--ink:#22281f;--muted:#5d675b;--line:#e2e6e1;--accent:#4f6f4a;--accent-soft:#eef3ed;--code:#f3f5f2}
+@media (prefers-color-scheme:dark){:root{--bg:#151815;--card:#1d211d;--ink:#e9ece8;--muted:#a3ad9f;--line:#2f352e;--accent:#9dbb97;--accent-soft:#232a22;--code:#232823}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.75 "Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+a{color:var(--accent)}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+header.hero{padding:72px 0 44px;border-bottom:1px solid var(--line)}
+.eyebrow{font-size:14px;letter-spacing:.08em;color:var(--muted);margin:0 0 10px}
+h1{font-size:clamp(30px,5.2vw,46px);line-height:1.25;margin:0 0 16px;letter-spacing:.01em}
+.lede{font-size:clamp(17px,2.2vw,20px);color:var(--muted);max-width:44em;margin:0 0 26px}
+.actions{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-block;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;border:1px solid var(--accent)}
+.btn.primary{background:var(--accent);color:var(--bg)}
+.btn.ghost{color:var(--accent)}
+section{padding:52px 0;border-bottom:1px solid var(--line)}
+h2{font-size:clamp(22px,3vw,28px);margin:0 0 8px}
+.sub{color:var(--muted);margin:0 0 26px;max-width:46em}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+.tile h3{font-size:17px;margin:0 0 6px}
+.tile p{margin:0;color:var(--muted);font-size:15.5px;line-height:1.7}
+.num{display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:14px;margin-bottom:8px}
+ul.prompts{list-style:none;padding:0;margin:0;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+ul.prompts li{background:var(--accent-soft);border-radius:14px 14px 14px 4px;padding:12px 16px;font-size:16px}
+.demo{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:0 0 28px;overflow:hidden}
+.demo .ask{padding:18px 22px 4px}
+.demo .ask span{display:inline-block;background:var(--accent-soft);border-radius:14px 14px 14px 4px;padding:9px 15px;font-size:16px}
+.demo .ask small{display:block;color:var(--muted);font-size:13px;margin:0 0 6px}
+.demo a.img{display:block;background:#fff;margin:14px 0 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.demo img{display:block;width:100%;height:auto}
+.demo .body{padding:16px 22px 20px}
+.demo h3{font-size:19px;margin:0 0 6px}
+.demo p{margin:0 0 10px}
+.meta{font-size:14px;color:var(--muted);margin:0 0 4px}
+.meta code{font-size:13px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:14.5px;line-height:1.6;margin:10px 0 18px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);padding:1px 5px;border-radius:4px;font-size:.9em}
+pre code{background:none;padding:0}
+.note{color:var(--muted);font-size:15.5px}
+footer{padding:34px 0 60px;color:var(--muted);font-size:14.5px}
+</style>
+</head>
+<body>
+<header class="hero"><div class="wrap">
+  <p class="eyebrow">CLAUDE CODE SKILL</p>
+  <h1>用一句話，問台灣的傳染病監測數據</h1>
+  <p class="lede">tcdc-opendata 讓 Claude Code 能使用衛生福利部疾病管制署的開放資料：找到正確的資料集、下載、分析，並畫出符合疫情資料視覺化指引的圖表。</p>
+  <div class="actions">
+    <a class="btn primary" href="#install">安裝</a>
+    <a class="btn ghost" href="#demos">看示範</a>
+    <a class="btn ghost" href="https://github.com/drhao/tcdc-openchan">GitHub</a>
+  </div>
+</div></header>
+
+<section><div class="wrap">
+  <h2>可以這樣問</h2>
+  <p class="sub">安裝後直接用自然語言提問，不需要記資料集名稱或指令。</p>
+  <ul class="prompts"><li>今年高雄本土登革熱幾例？</li><li>最近四週腸病毒就診人次，跟去年同期比是增加還是減少？</li><li>畫出近五年流感併發重症每月病例數的趨勢圖</li><li>疾管署有沒有抗生素抗藥性的開放資料？有哪些欄位？</li><li>給我新冠併發重症週資料的 CSV 下載網址和欄位說明</li><li>2015 年登革熱流行高峰在第幾週？對應的日期是？</li></ul>
+</div></section>
+
+<section id="demos"><div class="wrap">
+  <h2>示範</h2>
+  <p class="sub">以下每張圖都是由這個 skill 從開放資料產生的：一句提問、取得的圖，以及從資料讀出的重點。數字為製圖當時的資料，近期數字之後仍會回補修正。點圖可看原尺寸。</p>
+  
+<article class="demo" id="severe-flu-monthly">
+  <div class="ask"><small>對 Claude 說</small><span>幫我畫出近五年全國流感併發重症每月確定病例數的趨勢圖。</span></div>
+  <a class="img" href="demos/severe-flu-monthly.png"><img src="demos/severe-flu-monthly.png" width="2000" height="1200" loading="lazy" alt="流感併發重症近五年每月趨勢"></a>
+  <div class="body">
+    <h3>流感併發重症近五年每月趨勢</h3>
+    <p>2021年12月至2026年11月的 60 個月內，全國流感併發重症確定病例共 7,616 例；前 10 個月（2021年12月至2022年9月）為 0 例，之後各年的單月高峰逐年升高，依序是 2023年9月 168 例、2024年6月 259 例、2025年2月 364 例。2026年9月達到 593 例，是這段期間的單月最高，10月仍有 590 例，而 11月的 276 例尚未完整、後續會回補。</p>
+    <p class="meta">使用的資料：<a href="https://data.cdc.gov.tw/dataset/aagstable-influenza"><code>aagstable-influenza</code></a>（<a href="https://od.cdc.gov.tw/eic/Age_County_Gender_487a.csv">CSV 檔</a>）</p>
+    <p class="meta">依發病日（發病月份），含本土與境外移入病例｜2026年11月（該月尚未完整，後續會回補）；檔案更新於 2026-12-01｜<a href="https://github.com/drhao/tcdc-openchan/blob/main/demos/severe-flu-monthly.py">繪圖程式</a></p>
+  </div>
+</article>
+<article class="demo" id="ili-weekly-yoy">
+  <div class="ask"><small>對 Claude 說</small><span>用健保資料畫一張全國類流感門診就診人次的逐週折線圖，把 2026 年和 2024、2025 年同期放在一起比較。</span></div>
+  <a class="img" href="demos/ili-weekly-yoy.png"><img src="demos/ili-weekly-yoy.png" width="2000" height="1200" loading="lazy" alt="類流感門診就診人次逐週同期比較"></a>
+  <div class="body">
+    <h3>類流感門診就診人次逐週同期比較</h3>
+    <p>2026 年全國類流感健保門診就診人次在第 37 週（9/13–9/19）達到 131,559 人次的高峰，比 2025 年下半年的高峰（第 40 週，142,767 人次）早 3 週、低約 8%；最新一週第 47 週（11/22–11/28）已回落到 78,075 人次，介於 2025 年同週的 81,241 與 2024 年同週的 73,259 之間。三年都在春節所在週出現門診人次驟降（2026 年第 7 週只有 38,869 人次），這是診所休診造成的就醫行為改變，不代表疫情降溫。</p>
+    <p class="meta">使用的資料：<a href="https://data.cdc.gov.tw/dataset/hi-outpatient-emergency-visit-influenza-like-illness"><code>hi-outpatient-emergency-visit-influenza-like-illness</code></a>（<a href="https://od.cdc.gov.tw/eic/NHI_Influenza_like_illness.csv">CSV 檔</a>）</p>
+    <p class="meta">依就診週別（流行病學週）；就診類別為門診，是依診斷碼統計的就診人次，不是確定病例｜2026 年第 47 週（11/22–11/28，最新一週仍可能回補）；檔案更新於 2026-12-01｜<a href="https://github.com/drhao/tcdc-openchan/blob/main/demos/ili-weekly-yoy.py">繪圖程式</a></p>
+  </div>
+</article>
+<article class="demo" id="dengue-2023-epicurve">
+  <div class="ask"><small>對 Claude 說</small><span>畫出 2023 年登革熱本土疫情的流行曲線，每週病例數分成台南市、高雄市和其他縣市。</span></div>
+  <a class="img" href="demos/dengue-2023-epicurve.png"><img src="demos/dengue-2023-epicurve.png" width="2000" height="1200" loading="lazy" alt="2023 年登革熱本土疫情流行曲線"></a>
+  <div class="body">
+    <h3>2023 年登革熱本土疫情流行曲線</h3>
+    <p>2023年6月至2024年3月初的 39 週內，全國共有 26,576 例本土登革熱確定病例，其中台南市 21,530 例（81%）、高雄市 3,265 例（12%）、其他縣市 1,781 例（7%）。全國在 2023 年第 39 週（9/24–9/30）達到單週 2,586 例的高峰，其中台南市 2,342 例；高雄市的高峰晚 7 週，在第 46 週（11/12–11/18）出現 346 例。</p>
+    <p class="meta">使用的資料：<a href="https://data.cdc.gov.tw/dataset/aagstable-weekly-dengue"><code>aagstable-weekly-dengue</code></a>（<a href="https://od.cdc.gov.tw/eic/Weekly_Age_County_Gender_061.csv">CSV 檔</a>）</p>
+    <p class="meta">依發病日（流行病學週），只計本土病例，縣市依居住地｜圖上最後一期為 2024 年第 9 週（2/25–3/2）；檔案更新於 2026-12-01｜<a href="https://github.com/drhao/tcdc-openchan/blob/main/demos/dengue-2023-epicurve.py">繪圖程式</a></p>
+  </div>
+</article>
+<article class="demo" id="dengue-2023-county-ranking">
+  <div class="ask"><small>對 Claude 說</small><span>2023 年本土登革熱確定病例最多的是哪十個縣市？畫成排名圖，其餘縣市的合計也列出來。</span></div>
+  <a class="img" href="demos/dengue-2023-county-ranking.png"><img src="demos/dengue-2023-county-ranking.png" width="2000" height="1200" loading="lazy" alt="2023 年本土登革熱縣市排名"></a>
+  <div class="body">
+    <h3>2023 年本土登革熱縣市排名</h3>
+    <p>2023 年發病的本土登革熱確定病例共 26,429 例，台南市 21,513 例占 81.4%，加上高雄市 3,145 例，兩市合計 24,658 例、占全國 93.3%。前十名以外的 12 個縣市合計只有 88 例，其中花蓮縣與連江縣沒有病例。</p>
+    <p class="meta">使用的資料：<a href="https://data.cdc.gov.tw/dataset/aagstable-dengue"><code>aagstable-dengue</code></a>（<a href="https://od.cdc.gov.tw/eic/Age_County_Gender_061.csv">CSV 檔</a>）</p>
+    <p class="meta">依發病日（縣市為居住地）｜2023 年全年（1 至 12 月發病）；檔案更新於 2026-12-01｜<a href="https://github.com/drhao/tcdc-openchan/blob/main/demos/dengue-2023-county-ranking.py">繪圖程式</a></p>
+  </div>
+</article>
+<article class="demo" id="dengue-2023-age-sex-pyramid">
+  <div class="ask"><small>對 Claude 說</small><span>幫我畫 2023 年全國本土登革熱確定病例的年齡性別金字塔。</span></div>
+  <a class="img" href="demos/dengue-2023-age-sex-pyramid.png"><img src="demos/dengue-2023-age-sex-pyramid.png" width="2000" height="1200" loading="lazy" alt="2023 年本土登革熱病例的年齡性別金字塔"></a>
+  <div class="body">
+    <h3>2023 年本土登革熱病例的年齡性別金字塔</h3>
+    <p>2023 年發病的本土登革熱確定病例共 26,429 例，男性 14,282 例（54.0%）多於女性 12,147 例，15 至 49 歲的每個年齡層都是男性較多（合計男 6,208 例、女 4,317 例）。病例數大致隨年齡增加，60 歲以上共 10,247 例、占 38.8%，其中 70 歲以上 4,855 例是最多的一組。</p>
+    <p class="meta">使用的資料：<a href="https://data.cdc.gov.tw/dataset/aagstable-dengue"><code>aagstable-dengue</code></a>（<a href="https://od.cdc.gov.tw/eic/Age_County_Gender_061.csv">CSV 檔</a>）</p>
+    <p class="meta">依發病日｜2023 年全年（1 至 12 月發病）；檔案更新於 2026-12-01｜<a href="https://github.com/drhao/tcdc-openchan/blob/main/demos/dengue-2023-age-sex-pyramid.py">繪圖程式</a></p>
+  </div>
+</article>
+<article class="demo" id="enterovirus-visits-heatmap">
+  <div class="ask"><small>對 Claude 說</small><span>把 2016 年到現在全國每週的腸病毒健保門診就診人次畫成熱力圖，一年一列、一週一欄。</span></div>
+  <a class="img" href="demos/enterovirus-visits-heatmap.png"><img src="demos/enterovirus-visits-heatmap.png" width="2000" height="1200" loading="lazy" alt="腸病毒健保門診每週就診人次熱力圖"></a>
+  <div class="body">
+    <h3>腸病毒健保門診每週就診人次熱力圖</h3>
+    <p>2016 年以來各年的高峰以 2024 年第 48 週的 26,144 人次最高，2016 年第 24 週的 24,944 人次次之。2021 年第 22 週至 2022 年第 51 週連續 82 週低於 1,000 人次；資料到 2026 年第 47 週（5,562 人次），最新一週仍可能回補。</p>
+    <p class="meta">使用的資料：<a href="https://data.cdc.gov.tw/dataset/hi-outpatient-emergency-visit-enteroviral-infection"><code>hi-outpatient-emergency-visit-enteroviral-infection</code></a>（<a href="https://od.cdc.gov.tw/eic/NHI_EnteroviralInfection.csv">CSV 檔</a>）、<a href="https://nidss.cdc.gov.tw/config/DIM_CAL.csv">疾管署年週對照表</a></p>
+    <p class="meta">依就診週（流行病學週，週日至週六）｜2026 年第 47 週（2026-11-22 至 2026-11-28）；檔案更新於 2026-12-01｜<a href="https://github.com/drhao/tcdc-openchan/blob/main/demos/enterovirus-visits-heatmap.py">繪圖程式</a></p>
+  </div>
+</article>
+</div></section>
+
+<section><div class="wrap">
+  <h2>它怎麼運作</h2>
+  <p class="sub">資料留在你的電腦上，對話裡只放摘要。</p>
+  <div class="grid"><div class="tile"><span class="num">1</span><h3>找資料集</h3><p>在目錄約 300 個資料集中搜尋，分辨確定病例、健保就診、急診監測等不同來源。</p></div><div class="tile"><span class="num">2</span><h3>看檔案</h3><p>列出資料集說明、欄位與每個檔案的網址、大小、更新時間。</p></div><div class="tile"><span class="num">3</span><h3>下載與檢視</h3><p>下載到本機快取，只把列數、涵蓋期間、欄位型別與幾列樣本交給 Claude，不把整包資料塞進對話。</p></div><div class="tile"><span class="num">4</span><h3>分析與畫圖</h3><p>用 pandas 在本機彙總，需要圖表時依疫情資料視覺化指引繪製。</p></div></div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>它知道哪些容易出錯的地方</h2>
+  <p class="sub">開放資料的檔案本身不難讀，難的是讀對。這些是實測整理出來、寫進 skill 的知識。</p>
+  <div class="grid"><div class="tile"><h3>週別不是 ISO 週</h3><p>現行算法是週日到週六、包含 1 月 4 日的那週為第 1 週；2009 年以前是另一套。換算結果與官方年週對照表逐日一致。</p></div><div class="tile"><h3>同一種病有好幾種數字</h3><p>確定病例、健保就診人次、急診就診人次量的是不同東西，選錯會差上千倍。</p></div><div class="tile"><h3>定義會變</h3><p>COVID-19 前後有三種通報定義，不能接成同一條線。</p></div><div class="tile"><h3>「沒有資料」有好幾種樣子</h3><p>只有表頭的檔案、空白樣板、久未更新的檔案，各自代表不同意思。</p></div></div>
+</div></section>
+
+<section id="install"><div class="wrap">
+  <h2>安裝</h2>
+  <p class="sub">需要 Claude Code 與 Python 3.8 以上；分析與繪圖建議安裝 pandas 與 matplotlib。</p>
+  <p>取得專案：</p>
+  <pre><code>git clone https://github.com/drhao/tcdc-openchan ~/tcdc-openchan</code></pre>
+  <p>連結到個人的 skills 目錄，之後更新只要在專案資料夾執行 <code>git pull</code>：</p>
+  <pre><code>mkdir -p ~/.claude/skills &amp;&amp; ln -s ~/tcdc-openchan/.claude/skills/tcdc-opendata ~/.claude/skills/tcdc-opendata</code></pre>
+  <p>確認是否為最新版：</p>
+  <pre><code>python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py version --check</code></pre>
+  <p class="note">圖表樣式依 <a href="https://github.com/drhao/epi-dataviz-styleguide">epi-dataviz-styleguide</a> 的 <code>epidemic-dataviz</code> skill 繪製，建議一併安裝。</p>
+</div></section>
+
+<section><div class="wrap">
+  <h2>資料來源與聲明</h2>
+  <p>資料來自<a href="https://data.cdc.gov.tw">衛生福利部疾病管制署資料開放平台</a>，各資料集的授權以平台標示為準，使用時請標示出處。每張示範圖下方列有所用資料集的頁面與檔案連結。</p>
+  <p>週別定義依疾管署<a href="https://nidss.cdc.gov.tw/Home/FAQContent">傳染病統計資料查詢系統常見問題</a>與官方<a href="https://nidss.cdc.gov.tw/config/DIM_CAL.csv">年週對照表</a>。</p>
+  <p class="note">這是一個非官方的工具專案，不代表疾病管制署的立場。內容為監測統計，不能作為個人醫療建議的依據；正式數據與說明請以疾管署公布為準。</p>
+</div></section>
+
+<footer><div class="wrap">
+  tcdc-opendata 1.0.0｜頁面產生於 2026-12-01｜<a href="https://github.com/drhao/tcdc-openchan">原始碼</a>｜<a href="https://github.com/drhao/tcdc-openchan/blob/main/CHANGELOG.md">更新紀錄</a>
+</div></footer>
+</body>
+</html>

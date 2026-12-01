@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: tainan-dengue-history-merged-counties
+expected_outcome: |
+  回答列出 2003 年起各年度台南的本土登革熱確定病例數；處理了縣市合併前的資料（台南市(舊)、台南縣(舊)）並說明是否併入；只計本土病例；沒有病例的年份顯示為 0 而不是缺漏；註明依發病日與資料來源。

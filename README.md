@@ -2,6 +2,8 @@
 
 讓 Claude Code 使用台灣衛生福利部疾病管制署（Taiwan CDC）開放資料的 Skill：在 [data.cdc.gov.tw](https://data.cdc.gov.tw) 目錄中搜尋資料集、取得 [od.cdc.gov.tw](https://od.cdc.gov.tw) 的檔案網址、下載到本地快取並輸出欄位 schema，再交給 pandas 分析。
 
+介紹與示範圖表：<https://drhao.github.io/tcdc-openchan/>
+
 非疾管署官方專案。
 
 ## 安裝
@@ -78,16 +80,50 @@ python3 ~/.claude/skills/tcdc-opendata/scripts/tcdc.py version --check
 
 需要畫圖而沒有指定樣式時，這個 skill 會依 [epi-dataviz-styleguide](https://github.com/drhao/epi-dataviz-styleguide/tree/main/skill) 的 `epidemic-dataviz` skill 繪製。建議一併安裝該 skill（安裝方式見該 repo 的說明）；未安裝時 agent 會從該 repo 取得指引。
 
+## 示範
+
+`demos/` 有六支繪圖程式，各自產生 `docs/demos/` 下的一張圖：流感併發重症每月趨勢、類流感就診人次同期比較、2023 年登革熱流行曲線、縣市排名、年齡性別金字塔、腸病毒就診人次熱力圖。每支程式開頭寫明要先執行哪個 `tcdc.py fetch` 指令。色票來自圖表樣式指引的 clone（見上一節），不隨本專案散布。
+
 ## 內容
 
 ```
-.claude/skills/tcdc-opendata/
-├── SKILL.md                  給 agent 的工作流程與資料特性
-├── VERSION                   版本號
-├── scripts/tcdc.py           搜尋、顯示、下載、檢視
-├── references/datasets.md    各類資料集的欄位、涵蓋期間與已知陷阱
-├── references/api-notes.md   CKAN API 回應格式與本站特有欄位
-└── evals/                    7 個測試情境與檢核條件
+.claude/skills/tcdc-opendata/     skill 本體（安裝時只需要這個資料夾）
+├── SKILL.md                      給 agent 的工作流程與資料特性
+├── VERSION                       版本號
+├── scripts/tcdc.py               搜尋、顯示、下載、檢視、週別換算
+├── references/datasets.md        各類資料集的欄位、涵蓋期間與已知陷阱
+├── references/api-notes.md       CKAN API 回應格式與本站特有欄位
+└── evals/                        13 個測試情境與檢核條件
+demos/                            示範圖表的繪圖程式
+docs/                             介紹網頁（GitHub Pages）與示範圖
+tools/check_upstream.py           檢查疾管署網站是否有會影響 skill 的變動
+tools/baseline.json               上述檢查的比對基準
+tools/build_site.py               重新產生 docs/index.html
+.github/workflows/                每週自動執行上游檢查
+```
+
+## 維護：檢查上游變動
+
+開放資料網站隨時可能增刪資料集、改欄位或停止更新某個檔案。`tools/check_upstream.py` 會把現況與基準比對並印出報告，不呼叫模型、只連到 `*.cdc.gov.tw`：
+
+```bash
+python3 tools/check_upstream.py
+```
+
+它檢查：目錄是否正常回應、資料集與檔案的增減、每個 CSV 的欄位名稱（只抓檔頭，不下載整個檔案）、幾個代表性檔案的類別值（新代碼、新年齡分組、地名寫法）、每日更新的檔案是否仍在更新、週別換算是否仍與官方年週對照表一致、搜尋行為是否改變。結束碼 0 表示沒有需要處理的變動，1 表示有，2 表示檢查本身無法執行。
+
+這項檢查由 GitHub Actions 每週自動執行一次（`.github/workflows/upstream-check.yml`，每週二台灣時間 10:00，也可以在 Actions 頁面手動觸發）。有需要處理的變動時，它會開一個標籤為 `upstream-change` 的 issue 並附上報告；已有未關閉的同類 issue 時則在上面留言。連續三次都連不上網站時，該次執行會標示為失敗。GitHub 會在 repo 超過 60 天沒有任何活動時自動停用排程，屆時到 Actions 頁面重新啟用即可。
+
+依報告更新 skill 之後，重建基準並提交：
+
+```bash
+python3 tools/check_upstream.py --update-baseline
+```
+
+示範圖或說明文字更新後，重新產生網頁：
+
+```bash
+python3 tools/build_site.py
 ```
 
 ## 測試

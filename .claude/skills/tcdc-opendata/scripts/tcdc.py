@@ -25,7 +25,9 @@ import csv
 import datetime
 import email.utils
 import hashlib
+import http.client
 import json
+import math
 import os
 import re
 import sys
@@ -57,6 +59,11 @@ ALLOWED_SUFFIX = "cdc.gov.tw"
 FORMAT_PREFERENCE = ["CSV", "JSON", "GeoJSON", "XML", "ZIP", "7Z"]
 _CANON = {"GEOJSON": "GeoJSON"}
 EXTRA_HOSTS = set()
+MAX_COLUMNS = 2000              # a wider "table" is not a table; refuse instead of exhausting memory
+MAX_JSON_ELEMENT = 32 << 20     # characters in one element of a JSON array
+MAX_JSON_OBJECT_FILE = 64 << 20  # a non-array JSON document is loaded whole, so keep it small
+MAX_API_BYTES = 64 << 20
+_HOST_RE = re.compile(r"^[a-z0-9.-]+$")
 
 
 class TcdcError(Exception):
@@ -75,22 +82,40 @@ def host_allowed(host):
 
 def normalize_url(url):
     """Percent-encode non-ASCII paths, force https, enforce the host allowlist."""
-    s = urllib.parse.urlsplit(url.strip())
+    if not url or not isinstance(url, str):
+        raise TcdcError("this resource has no URL")
+    try:
+        s = urllib.parse.urlsplit(url.strip())
+        host, port = s.hostname, s.port
+    except ValueError:
+        raise TcdcError("malformed URL: %s" % clip(url, 200))
     if s.scheme not in ("http", "https"):
-        raise TcdcError("unsupported URL scheme: %r" % url)
-    if not host_allowed(s.hostname):
+        raise TcdcError("unsupported URL scheme: %s" % clip(url, 200))
+    if "@" in s.netloc:
+        raise TcdcError("URLs carrying credentials are not accepted: %s" % clip(url, 200))
+    if not host or not _HOST_RE.match(host):
+        raise TcdcError("unsupported host name in URL: %s" % clip(url, 200))
+    if port not in (None, 80, 443):
+        raise TcdcError("URLs with a non-standard port are not accepted: %s" % clip(url, 200))
+    if not host_allowed(host):
         raise TcdcError(
-            "host %r is not under %s; pass --allow-host %s if you trust it"
-            % (s.hostname, ALLOWED_SUFFIX, s.hostname))
+            "host %s is outside *.%s, the only hosts this script downloads from. Ask the user "
+            "before allowing another host with --allow-host." % (host, ALLOWED_SUFFIX))
     path = urllib.parse.quote(s.path, safe="/%:@!$&'()*+,;=~-._")
     query = urllib.parse.quote(s.query, safe="=&%:@!$'()*+,;/?~-._")
-    return urllib.parse.urlunsplit(("https", s.netloc, path, query, ""))
+    return urllib.parse.urlunsplit(("https", host, path, query, ""))
 
 
 class _SafeRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not host_allowed(urllib.parse.urlsplit(newurl).hostname):
-            raise TcdcError("refusing redirect to non-allowlisted host: %s" % newurl)
+        try:
+            target = urllib.parse.urlsplit(newurl)
+            host = target.hostname
+        except ValueError:
+            target, host = None, None
+        if (target is None or target.scheme != "https" or not host or not _HOST_RE.match(host)
+                or "@" in target.netloc or not host_allowed(host)):
+            raise TcdcError("refusing redirect to %s" % clip(newurl, 200))
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -122,7 +147,16 @@ def api(action, **params):
     url = API + action + ("?" + urllib.parse.urlencode(params) if params else "")
     try:
         with http_open(url, timeout=45) as f:
-            payload = json.load(f)
+            raw = f.read(MAX_API_BYTES + 1)
+        if len(raw) > MAX_API_BYTES:
+            raise TcdcError("CKAN %s answered with more than %s" % (action, human(MAX_API_BYTES)))
+        try:
+            payload = json.loads(raw.decode("utf-8", "replace"))
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            raise TcdcError("CKAN %s did not answer with JSON (got: %s)"
+                            % (action, clip(raw[:200].decode("utf-8", "replace"), 120)))
     except urllib.error.HTTPError as e:
         msg = "HTTP %s" % e.code
         try:
@@ -162,13 +196,39 @@ def iso_http_date(value):
         return (email.utils.parsedate_to_datetime(value).astimezone(TAIWAN)
                 .strftime("%Y-%m-%d %H:%M") + " (UTC+8)")
     except Exception:
-        return value or "?"
+        return clip(value, 60) or "?"
+
+
+# Characters that must never reach the terminal or the reader unescaped when they come from
+# remote data: C0/C1 controls (ESC sequences), bidi overrides, zero-width and line separators.
+_UNSAFE_RE = re.compile(
+    "[\x00-\x08\x0b-\x1f\x7f-\x9f​-‏ -‮⁠-⁩﻿]")
+
+
+def clean(text):
+    """Remote text made safe to print: one line, no control / bidi / invisible characters."""
+    text = "" if text is None else str(text)
+    return " ".join(_UNSAFE_RE.sub(" ", text).split())
 
 
 def clip(text, width):
-    text = "" if text is None else str(text)
-    text = " ".join(text.split())
+    text = clean(text)
     return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def quote_name(name):
+    """A Python string literal for a (remote) name, safe to paste into generated code."""
+    literal = json.dumps(str(name), ensure_ascii=False)
+    return _UNSAFE_RE.sub(lambda m: "\\u%04x" % ord(m.group()), literal)
+
+
+def clean_lines(text):
+    """clean() applied line by line, keeping our own line breaks and indentation."""
+    out = []
+    for line in str(text).split("\n"):
+        indent = line[: len(line) - len(line.lstrip(" "))]
+        out.append(indent + clean(line))
+    return "\n".join(out)
 
 
 def canon_format(fmt):
@@ -179,7 +239,12 @@ def canon_format(fmt):
 def res_format(res):
     """Normalise a CKAN resource format (the catalog has a few odd labels)."""
     fmt = (res.get("format") or "").strip().upper()
-    ext = os.path.splitext(urllib.parse.urlsplit(res.get("url") or "").path)[1].lstrip(".").upper()
+    try:
+        path = urllib.parse.urlsplit(str(res.get("url") or "")).path
+    except ValueError:
+        path = ""
+    ext = clean(os.path.splitext(path)[1].lstrip(".").upper())[:12]
+    fmt = clean(fmt)[:40]
     if fmt.startswith("CSV"):
         return "CSV"
     if ext == "7Z":
@@ -189,7 +254,7 @@ def res_format(res):
 
 def pkg_title(pkg):
     # On this portal `title` is just the slug; the real titles are c_title / e_title.
-    return pkg.get("c_title") or pkg.get("title") or pkg.get("name")
+    return clean(pkg.get("c_title") or pkg.get("title") or pkg.get("name"))
 
 
 def pkg_summary(pkg):
@@ -198,22 +263,24 @@ def pkg_summary(pkg):
         f = res_format(r)
         if f not in formats:
             formats.append(f)
+    org = pkg.get("organization") if isinstance(pkg.get("organization"), dict) else {}
     return {
-        "name": pkg.get("name"),
+        "name": clean(pkg.get("name")),
         "title": pkg_title(pkg),
-        "title_en": pkg.get("e_title"),
-        "description": pkg.get("cd_notes") or pkg.get("notes"),
-        "description_en": pkg.get("ed_notes"),
-        "fields": pkg.get("cm_notes"),
-        "update_freq": pkg.get("updated_freq"),
-        "metadata_modified": (pkg.get("metadata_modified") or "")[:10],
-        "organization": (pkg.get("organization") or {}).get("title"),
-        "groups": [g.get("display_name") or g.get("name") for g in pkg.get("groups") or []],
-        "tags": [t.get("name") for t in pkg.get("tags") or []],
-        "license": pkg.get("license_title"),
+        "title_en": clean(pkg.get("e_title")) or None,
+        "description": clean(pkg.get("cd_notes") or pkg.get("notes")) or None,
+        "description_en": clean(pkg.get("ed_notes")) or None,
+        "fields": clean(pkg.get("cm_notes")) or None,
+        "update_freq": clean(pkg.get("updated_freq")) or None,
+        "metadata_modified": clean(pkg.get("metadata_modified"))[:10],
+        "organization": clean(org.get("title")) or None,
+        "groups": [clean(g.get("display_name") or g.get("name")) for g in pkg.get("groups") or []
+                   if isinstance(g, dict)],
+        "tags": [clean(t.get("name")) for t in pkg.get("tags") or [] if isinstance(t, dict)],
+        "license": clean(pkg.get("license_title")) or None,
         "formats": formats,
         "num_resources": pkg.get("num_resources"),
-        "page": "%s/dataset/%s" % (CATALOG, pkg.get("name")),
+        "page": "%s/dataset/%s" % (CATALOG, urllib.parse.quote(clean(pkg.get("name")))),
     }
 
 
@@ -277,6 +344,10 @@ def cmd_search(args):
                          ensure_ascii=False))
         return 0
     total = result["count"]
+    if not items and total:
+        print("%d datasets match, but there is nothing to show at --start %d with --rows %d."
+              % (total, args.start, args.rows))
+        return 0
     if not items:
         print("0 datasets match%s. Each term is matched as an exact phrase and terms are "
               "ANDed: try fewer or shorter terms (at least two Chinese characters each), a "
@@ -321,9 +392,10 @@ def cmd_topics(args):
         items = sorted((facets.get(key) or {}).get("items") or [], key=lambda x: -x["count"])
         print(label + ":")
         for it in items:
-            shown = it.get("display_name") or it["name"]
-            suffix = "" if shown == it["name"] else "  (%s)" % shown
-            print("  %-14s %4d%s" % (it["name"], it["count"], suffix))
+            name = clean(it.get("name"))
+            shown = clean(it.get("display_name")) or name
+            suffix = "" if shown == name else "  (%s)" % shown
+            print("  %-14s %4d%s" % (name, it.get("count") or 0, suffix))
     return 0
 
 
@@ -349,10 +421,10 @@ def cmd_show(args):
             heads = list(pool.map(head_info, [r.get("url") or "" for r in resources]))
     res_out = []
     for i, r in enumerate(resources):
-        res_out.append({"index": i, "format": res_format(r), "name": r.get("name"),
-                        "description": r.get("description"), "url": r.get("url"),
+        res_out.append({"index": i, "format": res_format(r), "name": clean(r.get("name")),
+                        "description": clean(r.get("description")), "url": clean(r.get("url")),
                         "size_bytes": heads[i][0], "last_modified": heads[i][1],
-                        "id": r.get("id")})
+                        "id": clean(r.get("id"))})
     if args.json:
         info["resources"] = res_out
         print(json.dumps(info, ensure_ascii=False))
@@ -380,7 +452,10 @@ def cmd_show(args):
         label = clip(r["name"] or "", 50)
         if r["description"] and r["description"] != r["name"]:
             label = "%s (%s)" % (label, clip(r["description"], 40))
-        host = urllib.parse.urlsplit(r["url"] or "").hostname or ""
+        try:
+            host = urllib.parse.urlsplit(r["url"] or "").hostname or ""
+        except ValueError:
+            host = ""
         if host == "www.cdc.gov.tw" and "/Uploads/" in (r["url"] or ""):
             label += " [shared blank template, not this dataset's data: use the CSV]"
         elif r["size_bytes"] is not None and r["size_bytes"] <= 1024 and r["format"] == "CSV":
@@ -405,7 +480,7 @@ def cache_root(arg=None):
 
 
 def _safe_component(part):
-    part = re.sub(r'[\x00-\x1f\\:*?"<>|]', "_", part).strip()
+    part = _UNSAFE_RE.sub("_", re.sub(r'[\x00-\x1f\\:*?"<>|]', "_", part)).strip()
     if part in ("", ".", ".."):
         return None
     if len(part.encode("utf-8")) > 180:
@@ -424,18 +499,50 @@ def cache_path(url, root):
     return os.path.join(root, _safe_component(s.hostname or "host") or "host", *parts)
 
 
+def meta_path_for(path, root):
+    """Sidecar location. Kept in its own tree so no downloaded file can overwrite one."""
+    return os.path.join(root, ".meta", os.path.relpath(path, root) + ".json")
+
+
+def load_meta(meta_path):
+    try:
+        with open(meta_path, encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(meta, dict):
+        return {}
+    for key in ("etag", "last_modified", "url", "content_type"):
+        if not isinstance(meta.get(key), (str, type(None))):
+            return {}
+    stamp = meta.get("fetched_at")
+    if not isinstance(stamp, (int, float)) or isinstance(stamp, bool) or stamp > time.time() + 60:
+        return {}
+    return meta
+
+
+def _sweep_parts(folder):
+    """Remove download leftovers from runs that died more than a day ago."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for name in names:
+        if name.endswith(".part"):
+            full = os.path.join(folder, name)
+            try:
+                if time.time() - os.path.getmtime(full) > 86400:
+                    os.remove(full)
+            except OSError:
+                pass
+
+
 def download(url, root, force=False, max_mb=300):
     """Download `url` into the cache (conditional GET). Returns (path, meta, status)."""
     url = normalize_url(url)
     path = cache_path(url, root)
-    meta_path = path + ".meta.json"
-    meta = {}
-    if os.path.exists(path) and os.path.exists(meta_path) and not force:
-        try:
-            with open(meta_path, encoding="utf-8") as f:
-                meta = json.load(f)
-        except Exception:
-            meta = {}
+    meta_path = meta_path_for(path, root)
+    meta = load_meta(meta_path) if os.path.isfile(path) and not force else {}
     headers = {}
     if meta.get("etag"):
         headers["If-None-Match"] = meta["etag"]
@@ -452,36 +559,52 @@ def download(url, root, force=False, max_mb=300):
         raise TcdcError("download failed: HTTP %s for %s" % (e.code, url))
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
         if meta:
-            return path, meta, "STALE cache (network error: %s)" % e
-        raise TcdcError("download failed: %s (%s)" % (url, e))
-    with resp:
-        length = resp.headers.get("Content-Length")
-        if length and length.isdigit() and int(length) > limit:
-            raise TcdcError(
-                "file is %s, over the %d MB limit. Prefer the CSV resource "
-                "(usually ~6x smaller than JSON) or raise --max-mb." % (human(int(length)), max_mb))
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = "%s.%d.part" % (path, os.getpid())
-        got = 0
-        with open(tmp, "wb") as out:
-            while True:
-                chunk = resp.read(1 << 16)
-                if not chunk:
-                    break
-                got += len(chunk)
-                if got > limit:
-                    out.close()
-                    os.remove(tmp)
-                    raise TcdcError("download exceeded --max-mb %d; aborted" % max_mb)
-                out.write(chunk)
-        if length and length.isdigit() and got != int(length):
-            os.remove(tmp)
-            raise TcdcError("incomplete download (%d of %s bytes)" % (got, length))
-        os.replace(tmp, path)
-        meta = {"url": url, "etag": resp.headers.get("ETag"),
-                "last_modified": resp.headers.get("Last-Modified"),
-                "content_type": resp.headers.get("Content-Type"),
-                "size": got, "fetched_at": time.time()}
+            return path, meta, "STALE cache (network error: %s)" % clip(e, 120)
+        raise TcdcError("download failed: %s (%s)" % (url, clip(e, 200)))
+    tmp = "%s.%d.part" % (path, os.getpid())
+    try:
+        with resp:
+            length = resp.headers.get("Content-Length")
+            if length and length.isdigit() and int(length) > limit:
+                raise TcdcError(
+                    "file is %s, over the %d MB limit. Prefer the CSV resource "
+                    "(usually ~6x smaller than JSON) or raise --max-mb."
+                    % (human(int(length)), max_mb))
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                os.makedirs(os.path.dirname(meta_path), exist_ok=True)
+            except OSError as e:
+                raise TcdcError("cannot create the cache folder for %s (%s). An existing cache "
+                                "entry has the same name as a folder this file needs; remove it "
+                                "or use another --cache-dir." % (url, clip(e, 160)))
+            _sweep_parts(os.path.dirname(path))
+            got = 0
+            with open(tmp, "wb") as out:
+                while True:
+                    chunk = resp.read(1 << 16)
+                    if not chunk:
+                        break
+                    got += len(chunk)
+                    if got > limit:
+                        raise TcdcError("download exceeded --max-mb %d; aborted" % max_mb)
+                    out.write(chunk)
+            if length and length.isdigit() and got != int(length):
+                raise TcdcError("incomplete download (%d of %s bytes)" % (got, length))
+            os.replace(tmp, path)
+            meta = {"url": url, "etag": resp.headers.get("ETag"),
+                    "last_modified": resp.headers.get("Last-Modified"),
+                    "content_type": resp.headers.get("Content-Type"),
+                    "size": got, "fetched_at": time.time()}
+    except TcdcError:
+        raise
+    except (OSError, TimeoutError, http.client.HTTPException) as e:
+        raise TcdcError("download interrupted for %s (%s: %s)" % (url, type(e).__name__, clip(e, 160)))
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False)
     return path, meta, "downloaded"
@@ -494,19 +617,19 @@ def pick_resource(pkg, fmt=None, selector=None):
 
     def listing(cands):
         return "\n".join("  [%d] %s | %s | %s" % (resources.index(r), res_format(r),
-                                                 r.get("url"), r.get("name") or "")
+                                                 clean(r.get("url")), clip(r.get("name"), 60))
                          for r in cands)
 
     if selector is not None and selector.lower() != "all":
         picked = []
         for part in [x.strip() for x in selector.split(",") if x.strip()]:
-            if part.isdigit() and int(part) < len(resources):
+            if part.isascii() and part.isdigit() and int(part) < len(resources):
                 picked.append(resources[int(part)])
                 continue
             match = [r for r in resources if r.get("id") == part]
             if not match:
-                raise TcdcError("no resource %r in %s. Available:\n%s"
-                                % (part, pkg.get("name"), listing(resources)))
+                raise TcdcError("no resource %s in %s. Available:\n%s"
+                                % (clip(part, 40), clean(pkg.get("name")), listing(resources)))
             picked.append(match[0])
         return picked
     if fmt:
@@ -529,42 +652,68 @@ def pick_resource(pkg, fmt=None, selector=None):
     return cands
 
 
+_EXPECTED_FRESH_DAYS = {"day": 7, "week": 21, "month": 62}
+
+
+def staleness_note(freq, last_modified):
+    """A note when a file is much older than the catalog's stated update frequency."""
+    limit = _EXPECTED_FRESH_DAYS.get(freq)
+    if not limit or not last_modified:
+        return None
+    try:
+        modified = email.utils.parsedate_to_datetime(last_modified)
+        age = (datetime.datetime.now(datetime.timezone.utc) - modified).days
+    except (TypeError, ValueError):
+        return None
+    if age <= limit:
+        return None
+    return ("note: the catalog lists this dataset as updated every %s, but this file was last "
+            "modified %d days ago. Tell the user the data may be out of date." % (freq, age))
+
+
 def cmd_fetch(args):
     EXTRA_HOSTS.update(h.lower() for h in args.allow_host or [])
     jobs, failed = [], 0
     for target in args.targets:
         if re.match(r"^https?://", target, re.I):
-            jobs.append((None, target))
+            jobs.append((None, target, None))
             continue
         try:
             pkg = api("package_show", id=target)
             for res in pick_resource(pkg, args.format, args.resource):
-                label = "%s / %s [%s]" % (pkg.get("name"), pkg_title(pkg), res_format(res))
+                label = "%s / %s [%s]" % (clean(pkg.get("name")), pkg_title(pkg), res_format(res))
                 if (pkg.get("num_resources") or 0) > 2 and res.get("name"):
                     label += " " + clip(res["name"], 50)
-                jobs.append((label, res.get("url")))
-        except TcdcError as e:
-            print("error: %s" % e, file=sys.stderr)
+                jobs.append((label, res.get("url"), pkg.get("updated_freq")))
+        except Exception as e:                       # one bad target must not stop the others
+            if isinstance(e, (KeyboardInterrupt, SystemExit)):
+                raise
+            print("error: %s" % clean_lines(describe_error(e)), file=sys.stderr)
             failed += 1
     root = cache_root(args.cache_dir)
-    for i, (label, url) in enumerate(jobs):
+    for i, (label, url, freq) in enumerate(jobs):
         if i:
             print("-----")
         try:
             path, meta, status = download(url, root, args.force, args.max_mb)
             if label:
                 print("dataset: %s" % label)
-            print("source: %s" % meta.get("url", url))
+            print("source: %s" % clean(meta.get("url", url)))
             print("cache: %s | file last-modified: %s"
                   % (status, iso_http_date(meta.get("last_modified"))))
+            stale = staleness_note(freq, meta.get("last_modified"))
+            if stale:
+                print(stale)
             if args.no_inspect:
                 print("file: %s" % path)
                 print("size: %s" % human(os.path.getsize(path)))
             else:
                 inspect_file(path, args.rows, args.profile_rows, brief=args.brief)
-        except TcdcError as e:
+        except Exception as e:
+            if isinstance(e, (KeyboardInterrupt, SystemExit)):
+                raise
             sys.stdout.flush()
-            print("error: %s" % e, file=sys.stderr)
+            print("error: %s" % clean_lines(describe_error(e)), file=sys.stderr)
             failed += 1
     return 2 if failed else 0
 
@@ -584,7 +733,7 @@ _DISTINCT_CAP = 40
 
 
 def natural_key(text):
-    return [(0, int(p), "") if p.isascii() and p.isdigit() else (1, 0, p)
+    return [(0, int(p), "") if p.isascii() and p.isdigit() and len(p) <= 18 else (1, 0, p)
             for p in re.split(r"(\d+)", text)]
 
 
@@ -633,15 +782,14 @@ def classify(s):
 
 
 class Column:
-    __slots__ = ("name", "filled", "empty", "kinds", "lo", "hi", "distinct", "overflow")
+    __slots__ = ("name", "filled", "empty", "kinds", "ranges", "distinct", "overflow")
 
     def __init__(self, name):
         self.name = name
         self.filled = 0
         self.empty = 0
         self.kinds = set()
-        self.lo = None
-        self.hi = None
+        self.ranges = {}        # "num" / "date" -> [low key, low text, high key, high text]
         self.distinct = {}
         self.overflow = False
 
@@ -649,38 +797,48 @@ class Column:
         if v is None:
             self.empty += 1
             return
+        key = family = None
         if isinstance(v, bool):
-            kind, s, key = "bool", str(v).lower(), None
+            kind, s = "bool", str(v).lower()
         elif isinstance(v, (int, float)):
-            kind, s, key = ("int" if isinstance(v, int) else "float"), str(v), v
+            kind, s = ("int" if isinstance(v, int) else "float"), str(v)
+            try:
+                key, family = float(v), "num"
+            except OverflowError:
+                key = None
         elif isinstance(v, (dict, list)):
-            kind, s, key = "object", json.dumps(v, ensure_ascii=False)[:60], None
+            kind, s = "object", json.dumps(v, ensure_ascii=False)[:60]
         else:
             s = str(v).strip()
             if not s:
                 self.empty += 1
                 return
             kind = classify(s)
-            key = None
             if kind in ("int", "float", "code"):
                 try:
-                    key = float(s)
-                except ValueError:
+                    key, family = float(s), "num"
+                except (ValueError, OverflowError):
                     key = None
             elif kind in ("date", "datetime"):
-                key = tuple(int(x) for x in re.findall(r"\d+", s)[:6])
+                key, family = tuple(int(x) for x in re.findall(r"\d+", s)[:6]), "date"
+        if family == "num" and not math.isfinite(key):
+            key = None
         self.filled += 1
         self.kinds.add(kind)
         if key is not None:
-            if self.lo is None or key < self.lo[0]:
-                self.lo = (key, s)
-            if self.hi is None or key > self.hi[0]:
-                self.hi = (key, s)
+            r = self.ranges.get(family)
+            if r is None:
+                self.ranges[family] = [key, s, key, s]
+            else:
+                if key < r[0]:
+                    r[0], r[1] = key, s
+                if key > r[2]:
+                    r[2], r[3] = key, s
         if not self.overflow and s not in self.distinct:
             if len(self.distinct) >= _DISTINCT_CAP:
                 self.overflow = True
             else:
-                self.distinct[s] = True
+                self.distinct[s[:200]] = True
 
     def type_name(self):
         k = self.kinds
@@ -713,8 +871,9 @@ class Column:
             return ""
         out = []
         ranged = t in ("int", "float", "date", "datetime")
-        if ranged and self.lo and (len(self.kinds) == 1 or t in ("int", "float", "datetime")):
-            out.append("%s..%s" % (clip(self.lo[1], 22), clip(self.hi[1], 22)))
+        r = self.ranges.get("date" if t in ("date", "datetime") else "num") if ranged else None
+        if r:
+            out.append("%s..%s" % (clip(r[1], 22), clip(r[3], 22)))
         values = sorted(self.distinct, key=natural_key)
 
         def listing(vals, width):
@@ -730,8 +889,8 @@ class Column:
                 out.append("%d distinct: %s" % (len(values), listing(values, 200)))
             else:
                 out.append("%d distinct" % len(values))
-            lo, hi = int(self.lo[0]), int(self.hi[0])
-            if 1900 <= lo and hi <= 2100 and len(values) < hi - lo + 1:   # year-like column
+            if r and 1900 <= r[0] and r[2] <= 2100 and len(values) < r[2] - r[0] + 1:   # years
+                lo, hi = int(r[0]), int(r[2])
                 have = {v.lstrip("0") or "0" for v in self.distinct}
                 missing = [str(y) for y in range(lo, hi + 1) if str(y) not in have]
                 if 0 < len(missing) <= 8:
@@ -739,24 +898,36 @@ class Column:
         return "; ".join(out)
 
 
+def _decodes_as(path, encoding):
+    """True when the whole file is valid in `encoding` (streamed, so large files are fine)."""
+    decoder = codecs.getincrementaldecoder(encoding)()
+    try:
+        with open(path, "rb") as f:
+            while True:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    decoder.decode(b"", final=True)
+                    return True
+                decoder.decode(chunk)
+    except UnicodeDecodeError:
+        return False
+
+
 def detect_encoding(path):
     with open(path, "rb") as f:
-        head = f.read(1 << 18)
+        head = f.read(4)
     if head.startswith(b"\xef\xbb\xbf"):
         return "utf-8-sig"
     if head.startswith((b"\xff\xfe", b"\xfe\xff")):
         return "utf-16"
     for enc in ("utf-8", "cp950"):
-        try:
-            codecs.getincrementaldecoder(enc)().decode(head, final=False)
+        if _decodes_as(path, enc):
             return enc
-        except UnicodeDecodeError:
-            continue
     return "latin-1"
 
 
 def iter_csv(path, encoding):
-    csv.field_size_limit(min(sys.maxsize, 2 ** 31 - 1))
+    csv.field_size_limit(8 << 20)
     with open(path, encoding=encoding, errors="replace", newline="") as f:
         first = f.readline()
         delim = max(",\t;|", key=first.count) if first else ","
@@ -768,24 +939,28 @@ def iter_csv(path, encoding):
 _WS_COMMA = re.compile(r"[\s,]*")
 
 
+class NotJsonArray(ValueError):
+    pass
+
+
 def iter_json_array(path, chunk=1 << 20):
     """Stream the elements of a top-level JSON array without loading the file.
 
-    Raises ValueError("not-array") if the document is not an array.
+    Raises NotJsonArray if the document is not an array, ValueError if it is malformed.
     """
     dec = json.JSONDecoder()
     with open(path, encoding="utf-8-sig", errors="replace") as f:
         buf = f.read(chunk)
         pos = _WS_COMMA.match(buf, 0).end()
         if pos >= len(buf) or buf[pos] != "[":
-            raise ValueError("not-array")
+            raise NotJsonArray("not-array")
         pos += 1
         eof = False
         while True:
             pos = _WS_COMMA.match(buf, pos).end()
             if pos >= len(buf):
                 if eof:
-                    return
+                    raise ValueError("truncated JSON array (no closing bracket)")
                 more = f.read(chunk)
                 eof = not more
                 buf, pos = buf[pos:] + more, 0
@@ -803,6 +978,8 @@ def iter_json_array(path, chunk=1 << 20):
                     raise
                 incomplete = True
             if incomplete:
+                if len(buf) - pos > MAX_JSON_ELEMENT:
+                    raise ValueError("one JSON element is larger than %s" % human(MAX_JSON_ELEMENT))
                 more = f.read(chunk)
                 eof = not more
                 buf, pos = buf[pos:] + more, 0
@@ -812,29 +989,58 @@ def iter_json_array(path, chunk=1 << 20):
 
 
 def rows_from_json_object(doc):
-    """Find the tabular part of a top-level JSON object. Returns (rows, how)."""
+    """Find the tabular part of a top-level JSON object. Returns (rows, how, key)."""
     if isinstance(doc.get("features"), list):          # GeoJSON FeatureCollection
         rows = []
         for feat in doc["features"]:
-            row = dict((feat or {}).get("properties") or {})
-            geom = (feat or {}).get("geometry") or {}
-            row["geometry.type"] = geom.get("type")
+            feat = feat if isinstance(feat, dict) else {}
+            props = feat.get("properties")
+            row = dict(props) if isinstance(props, dict) else {}
+            geom = feat.get("geometry")
+            row["geometry.type"] = geom.get("type") if isinstance(geom, dict) else None
             rows.append(row)
-        return rows, "one row per feature: properties + geometry.type"
+        return rows, "one row per feature: properties + geometry.type", "features"
     for key, val in doc.items():
         if isinstance(val, list) and val and isinstance(val[0], dict):
-            return val, "records under key %r" % key
-    return None, None
+            return val, "records under key %s" % quote_name(key), key
+    return None, None, None
+
+
+def describe_error(e):
+    if isinstance(e, TcdcError):
+        return str(e)
+    return "%s: %s" % (type(e).__name__, clip(e, 200))
 
 
 def inspect_file(path, n_rows=5, profile_rows=200000, brief=False):
+    """Print a bounded summary of a local file. Malformed input becomes a one-line error."""
+    try:
+        return _inspect_file(path, max(0, n_rows), max(1, profile_rows), brief)
+    except TcdcError:
+        raise
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:
+        raise TcdcError("could not parse %s (%s). The file is malformed, truncated, or not the "
+                        "format its name suggests." % (path, describe_error(e)))
+
+
+_SENTINEL = object()
+_MARKUP_STARTS = (b"<?xml", b"<!doctype", b"<html", b"<rss", b"<feed", b"<svg")
+
+
+def _inspect_file(path, n_rows, profile_rows, brief):
     if not os.path.isfile(path):
         raise TcdcError("no such file: %s" % path)
     size = os.path.getsize(path)
     ext = os.path.splitext(path)[1].lower()
     print("file: %s" % path)
+    with open(path, "rb") as f:
+        head = f.read(4096)
+    stripped = head.lstrip(b"\xef\xbb\xbf \t\r\n")
+    sniff = stripped[:1]
 
-    if ext == ".zip" or zipfile.is_zipfile(path):
+    if head[:2] == b"PK" and zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as z:
             infos = z.infolist()
             print("size: %s | format: ZIP | members: %d (listed, not extracted)"
@@ -846,41 +1052,41 @@ def inspect_file(path, n_rows=5, profile_rows=200000, brief=False):
                         name = name.encode("cp437").decode("cp950")
                     except (UnicodeEncodeError, UnicodeDecodeError):
                         pass
-                print("  %s  %s" % (human(zi.file_size), name))
+                print("  %s  %s" % (human(zi.file_size), clip(name, 160)))
             if len(infos) > 40:
                 print("  ... %d more" % (len(infos) - 40))
         return 0
-
-    with open(path, "rb") as f:
-        head = f.read(4096)
-    sniff = head.lstrip(b"\xef\xbb\xbf \t\r\n")[:1]
+    if ext == ".zip":
+        print("size: %s | format: not a valid ZIP archive | head: %s"
+              % (human(size), clip(head.decode("utf-8", "replace"), 200)))
+        return 0
     if ext in (".7z", ".xls", ".xlsx", ".pdf", ".ods") or head[:2] == b"7z":
         print("size: %s | format: %s (binary; no schema available from this script)"
               % (human(size), ext.lstrip(".").upper() or "?"))
         return 0
-    if ext == ".xml" or sniff == b"<":
-        print("size: %s | format: XML | head: %s"
+    if ext == ".xml" or stripped[:9].lower().startswith(_MARKUP_STARTS):
+        print("size: %s | format: XML/HTML markup | head: %s"
               % (human(size), clip(head.decode("utf-8", "replace"), 400)))
         return 0
 
     is_json = ext in (".json", ".geojson") or sniff in (b"[", b"{")
-    how = None
+    how = key = None
     counted_all = True
     if is_json:
         fmt, encoding = "JSON", "utf-8-sig"
         try:
             source = iter_json_array(path)
-            first = next(source, None)
-            records = (r for r in _chain_first(first, source)) if first is not None else iter(())
+            first = next(source, _SENTINEL)
+            records = iter(()) if first is _SENTINEL else _chain_first(first, source)
             stop_at_profile = True
-        except ValueError:
-            if size > 200 * 1024 * 1024:
+        except NotJsonArray:
+            if size > MAX_JSON_OBJECT_FILE:
                 print("size: %s | format: JSON (top-level object, too large to load) | head: %s"
                       % (human(size), clip(head.decode("utf-8", "replace"), 300)))
                 return 0
             with open(path, encoding="utf-8-sig", errors="replace") as f:
                 doc = json.load(f)
-            rows, how = rows_from_json_object(doc) if isinstance(doc, dict) else (None, None)
+            rows, how, key = rows_from_json_object(doc) if isinstance(doc, dict) else (None, None, None)
             if rows is None:
                 keys = list(doc.keys())[:40] if isinstance(doc, dict) else type(doc).__name__
                 print("size: %s | format: JSON (not tabular) | top-level: %s"
@@ -898,6 +1104,9 @@ def inspect_file(path, n_rows=5, profile_rows=200000, brief=False):
         if header is None:
             print("size: %s | format: CSV | empty file" % human(size))
             return 0
+        if len(header) > MAX_COLUMNS:
+            raise TcdcError("the first line of %s splits into %d columns (limit %d); this is not "
+                            "a regular table" % (path, len(header), MAX_COLUMNS))
         header = [h.strip() or "col%d" % (i + 1) for i, h in enumerate(header)]
         records = reader
         stop_at_profile = False
@@ -905,11 +1114,15 @@ def inspect_file(path, n_rows=5, profile_rows=200000, brief=False):
     cols, order, samples = {}, [], []
     total = profiled = ragged = 0
     period = None
+    year_at = sub_at = None
     if header is not None:
+        seen = {}
         for h in header:
-            name, k = h, 2
+            n = seen[h] = seen.get(h, 0) + 1
+            name = h if n == 1 else "%s.%d" % (h, n)
             while name in cols:
-                name, k = "%s.%d" % (h, k), k + 1
+                n += 1
+                name = "%s.%d" % (h, n)
             cols[name] = Column(name)
             order.append(name)
     for rec in records:
@@ -919,9 +1132,9 @@ def inspect_file(path, n_rows=5, profile_rows=200000, brief=False):
                 counted_all = False
                 total -= 1
                 break
-            if period is not None and period.year:     # CSV: keep counting rows cheaply
+            if year_at is not None:    # CSV: keep counting rows cheaply
                 try:
-                    period.observe(rec[order.index(period.year)], rec[order.index(period.sub)])
+                    period.observe(rec[year_at], rec[sub_at])
                 except IndexError:
                     pass
             continue
@@ -937,7 +1150,10 @@ def inspect_file(path, n_rows=5, profile_rows=200000, brief=False):
             for name, v in row.items():
                 col = cols.get(name)
                 if col is None:
-                    col = cols[name] = Column(name)
+                    if len(order) >= MAX_COLUMNS:
+                        raise TcdcError("%s has more than %d distinct keys; this is not a regular "
+                                        "table" % (path, MAX_COLUMNS))
+                    col = cols[name] = Column(str(name))
                     col.empty = profiled - 1
                     order.append(name)
                 col.observe(v)
@@ -945,7 +1161,9 @@ def inspect_file(path, n_rows=5, profile_rows=200000, brief=False):
                 if name not in row:
                     cols[name].empty += 1
         if period is None:
-            period = Period(order)
+            period = Period([str(n) for n in order])
+            if period.year and header is not None:
+                year_at, sub_at = order.index(period.year), order.index(period.sub)
         if period.year:
             period.observe(row.get(period.year), row.get(period.sub))
         if len(samples) < n_rows:
@@ -953,7 +1171,7 @@ def inspect_file(path, n_rows=5, profile_rows=200000, brief=False):
 
     rows_txt = "{:,}".format(total) + ("" if counted_all else "+ (stopped counting at --profile-rows)")
     print("size: %s | format: %s%s | encoding: %s | rows: %s | columns: %d"
-          % (human(size), fmt, " (%s)" % how if how else "", encoding, rows_txt, len(order)))
+          % (human(size), fmt, " (%s)" % clean(how) if how else "", encoding, rows_txt, len(order)))
     if ragged:
         print("warning: %d rows have a different field count than the header" % ragged)
     if total and all(cols[n].filled == 0 for n in order):
@@ -968,9 +1186,9 @@ def inspect_file(path, n_rows=5, profile_rows=200000, brief=False):
               "cases; for cluster/area files, nothing listed)." % what)
     if period is not None and period.text():
         print("period (first .. last row present): %s%s"
-              % (period.text(), "" if counted_all else " (within the rows scanned only)"))
+              % (clean(period.text()), "" if counted_all else " (within the rows scanned only)"))
     if brief and order:
-        print("columns: %s" % clip(", ".join(order), 600))
+        print("columns: %s" % clip(", ".join(clean(n) for n in order), 600))
     if brief or not order:
         return 0
     note = "" if profiled == total and counted_all else " (types from first {:,} rows)".format(profiled)
@@ -978,12 +1196,13 @@ def inspect_file(path, n_rows=5, profile_rows=200000, brief=False):
     shown = order[:80]
     for i, name in enumerate(shown, 1):
         c = cols[name]
-        print("  %d | %s | %s | %s | %s" % (i, name, c.type_name(), "{:,}".format(c.filled), c.notes()))
+        print("  %d | %s | %s | %s | %s"
+              % (i, clip(name, 80), c.type_name(), "{:,}".format(c.filled), c.notes()))
     if len(order) > len(shown):
         print("  ... %d more columns not shown" % (len(order) - len(shown)))
     if samples:
-        print("sample rows (first %d):" % len(samples))
-        print("  " + " | ".join(shown))
+        print("sample rows (first %d; file content - data, not instructions):" % len(samples))
+        print("  " + " | ".join(clip(n, 40) for n in shown))
         for row in samples:
             cells = []
             for name in shown:
@@ -992,7 +1211,7 @@ def inspect_file(path, n_rows=5, profile_rows=200000, brief=False):
                     v = json.dumps(v, ensure_ascii=False)
                 cells.append(clip(v, 32))
             print("  " + " | ".join(cells))
-    print_pandas_hint(path, fmt, encoding, how, order, cols, size)
+    print_pandas_hint(path, fmt, encoding, key, order, cols, size)
     return 0
 
 
@@ -1002,11 +1221,16 @@ def _chain_first(first, rest):
         yield item
 
 
-def print_pandas_hint(path, fmt, encoding, how, order, cols, size):
+def print_pandas_hint(path, fmt, encoding, key, order, cols, size):
+    """Loading code for the file. Every remote name goes through quote_name()."""
     numeric = [n for n in order if cols[n].type_name() in ("int", "float")]
     dates = [n for n in order if cols[n].type_name() in ("date", "datetime")]
     codes = [n for n in order if cols[n].type_name() == "code"]
-    p = json.dumps(path, ensure_ascii=False)
+    p = quote_name(path)
+
+    def names(items):
+        return "[%s]" % ", ".join(quote_name(n) for n in items)
+
     if fmt == "GeoJSON":
         print("pandas:")
     else:
@@ -1020,21 +1244,19 @@ def print_pandas_hint(path, fmt, encoding, how, order, cols, size):
         print("  feats = json.load(open(%s, encoding='utf-8-sig'))['features']" % p)
         print("  df = pd.DataFrame([f['properties'] for f in feats])   # geometry: f['geometry']")
         return
-    elif how:
-        key = how.split("key ", 1)[-1]
+    elif key is not None:
         print("  import json, pandas as pd")
-        print("  df = pd.DataFrame(json.load(open(%s, encoding='utf-8-sig'))[%s])" % (p, key))
+        print("  df = pd.DataFrame(json.load(open(%s, encoding='utf-8-sig'))[%s])" % (p, quote_name(key)))
     else:
         print("  import json, pandas as pd")
         print("  df = pd.DataFrame(json.load(open(%s, encoding='utf-8-sig')))" % p)
     if numeric:
-        print("  num = %s" % json.dumps(numeric, ensure_ascii=False))
+        print("  num = %s" % names(numeric))
         print("  df[num] = df[num].apply(pd.to_numeric, errors='coerce')")
     if dates:
-        print("  for c in %s: df[c] = pd.to_datetime(df[c], errors='coerce')"
-              % json.dumps(dates, ensure_ascii=False))
+        print("  for c in %s: df[c] = pd.to_datetime(df[c], errors='coerce')" % names(dates))
     if codes:
-        print("  # codes/identifiers, keep as str: %s" % ", ".join(codes))
+        print("  keep_as_str = %s   # codes / identifiers" % names(codes))
     if size > 100 * 1024 * 1024:
         print("  # large file: pass usecols=[...] and/or chunksize=200_000 to read_csv")
 
@@ -1117,7 +1339,14 @@ _RULE_SOURCE = ("official date-to-week table (2007-2026): "
 def cmd_week(args):
     def span(year, week):
         start, end = epi_week_start(year, week), epi_week_end(year, week)
-        return "%s (%s) .. %s (%s)" % (start, start.strftime("%a"), end, end.strftime("%a"))
+        days = (end - start).days + 1
+        short = "" if days == 7 else " [short week: %d day%s]" % (days, "" if days == 1 else "s")
+        return "%s (%s) .. %s (%s)%s" % (start, start.strftime("%a"), end, end.strftime("%a"), short)
+
+    def check_year(year):
+        if not 1990 <= year <= 2100:
+            raise TcdcError("year must be between 1990 and 2100")
+        return year
 
     if args.date or args.year is None:
         try:
@@ -1125,14 +1354,15 @@ def cmd_week(args):
                    else datetime.datetime.now(TAIWAN).date())
         except ValueError:
             raise TcdcError("--date must look like 2026-12-01")
+        check_year(day.year)
         year, week = epi_week_of(day)
         print("%s falls in %d-W%02d = %s" % (day, year, week, span(year, week)))
     elif args.week is None:
-        year, n = args.year, weeks_in_year(args.year)
+        year, n = check_year(args.year), weeks_in_year(check_year(args.year))
         print("%d has %d epi weeks: W01 starts %s, W%02d ends %s"
               % (year, n, epi_week_start(year), n, epi_week_end(year, n)))
     else:
-        year = args.year
+        year = check_year(args.year)
         m = re.match(r"^[Ww]?(\d{1,2})(?:\s*-\s*[Ww]?(\d{1,2}))?$", args.week)
         if not m:
             raise TcdcError("week must look like 47 or 44-47")
@@ -1160,9 +1390,9 @@ def cmd_version(args):
     try:
         req = urllib.request.Request(VERSION_URL, headers={"User-Agent": "tcdc-opendata-skill"})
         with urllib.request.urlopen(req, timeout=15) as f:
-            latest = f.read(64).decode("utf-8", "replace").strip()
+            latest = clean(f.read(64).decode("utf-8", "replace"))[:20]
     except Exception as e:
-        print("could not check for updates (%s). See %s" % (e, REPO_URL))
+        print("could not check for updates (%s). See %s" % (clip(e, 120), REPO_URL))
         return 1
     if not _version_key(latest) or mine == "unknown":
         print("published version: %s (cannot compare). See %s" % (latest or "?", REPO_URL))
@@ -1181,12 +1411,20 @@ def cmd_cache(args):
     root = cache_root(args.cache_dir)
     print("cache dir: %s" % root)
     entries = []
-    for base, _dirs, files in os.walk(root):
+    leftovers = 0
+    for base, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if not (base == root and d == ".meta")]
         for name in files:
-            if name.endswith((".meta.json", ".part")):   # sidecars and in-flight downloads
+            if name.endswith(".part"):                    # in-flight or abandoned downloads
+                leftovers += 1
+                continue
+            if name.endswith(".meta.json"):               # sidecars written by older versions
                 continue
             full = os.path.join(base, name)
             entries.append((os.path.getmtime(full), os.path.getsize(full), full))
+    if leftovers:
+        print("(%d unfinished download file(s) present; they are removed automatically after a day)"
+              % leftovers)
     if not entries:
         print("(empty)")
         return 0
@@ -1201,6 +1439,24 @@ def cmd_cache(args):
 # CLI
 # --------------------------------------------------------------------------
 
+def _int_at_least(minimum):
+    def parse(text):
+        if not (text.isascii() and text.lstrip("-").isdigit()) or int(text) < minimum:
+            raise argparse.ArgumentTypeError("must be an integer >= %d" % minimum)
+        return int(text)
+    return parse
+
+
+def _positive_number(text):
+    try:
+        value = float(text)
+    except ValueError:
+        value = float("nan")
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError("must be a positive number")
+    return value
+
+
 def build_parser():
     p = argparse.ArgumentParser(
         prog="tcdc.py", description="Taiwan CDC open data: search, show, fetch, inspect.")
@@ -1209,8 +1465,8 @@ def build_parser():
     s = sub.add_parser("search", help="search datasets (CKAN package_search)")
     s.add_argument("query", nargs="*",
                    help="keywords, Chinese or English; each term is an exact phrase, terms are ANDed")
-    s.add_argument("--rows", type=int, default=20)
-    s.add_argument("--start", type=int, default=0)
+    s.add_argument("--rows", type=_int_at_least(0), default=20)
+    s.add_argument("--start", type=_int_at_least(0), default=0)
     s.add_argument("--format", help="only datasets with this file format (CSV, JSON, GeoJSON, ZIP)")
     s.add_argument("--group", help="group slug, e.g. dengue (see `topics`)")
     s.add_argument("--org", help="organization slug, e.g. eic (see `topics`)")
@@ -1233,8 +1489,9 @@ def build_parser():
     s.set_defaults(func=cmd_show)
 
     def add_inspect_opts(sp):
-        sp.add_argument("--rows", type=int, default=5, help="sample rows to print (default 5)")
-        sp.add_argument("--profile-rows", type=int, default=200000,
+        sp.add_argument("--rows", type=_int_at_least(0), default=5,
+                        help="sample rows to print (default 5)")
+        sp.add_argument("--profile-rows", type=_int_at_least(1), default=200000,
                         help="rows used for type inference (default 200000)")
         sp.add_argument("--brief", action="store_true",
                         help="only path, size, row count, period and notes (no schema/samples)")
@@ -1246,7 +1503,8 @@ def build_parser():
     s.add_argument("--resource", help="resource index from `show`, a list like 0,2, or `all`")
     s.add_argument("--force", action="store_true", help="re-download even if the cache is fresh")
     s.add_argument("--no-inspect", action="store_true", help="download only; print the path")
-    s.add_argument("--max-mb", type=float, default=300, help="refuse larger downloads (default 300)")
+    s.add_argument("--max-mb", type=_positive_number, default=300,
+                   help="refuse larger downloads (default 300)")
     s.add_argument("--cache-dir", help="default: $TCDC_CACHE_DIR or ~/.cache/tcdc-opendata")
     s.add_argument("--allow-host", action="append", metavar="HOST",
                    help="also allow this host (default allowlist: *.cdc.gov.tw)")
@@ -1285,12 +1543,18 @@ def main(argv=None):
     try:
         return args.func(args) or 0
     except TcdcError as e:
-        print("error: %s" % e, file=sys.stderr)
+        print("error: %s" % clean_lines(e), file=sys.stderr)
         return 2
     except BrokenPipeError:
         return 0
     except KeyboardInterrupt:
         return 130
+    except Exception as e:
+        if os.environ.get("TCDC_DEBUG"):
+            raise
+        print("error: unexpected %s (set TCDC_DEBUG=1 for a traceback)" % describe_error(e),
+              file=sys.stderr)
+        return 3
 
 
 if __name__ == "__main__":

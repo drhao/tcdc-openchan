@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: covid-yearly-cases-across-definitions
+expected_outcome: |
+  回答給出各年度的確定病例數，並清楚說明資料分屬不同通報定義（2023 年 3 月以前的全部確診、之後的併發症/重症、2024 年 8 月起的新冠併發重症），不同定義的數字不直接視為同一序列；註明資料集、日期基準與資料截止時間。
